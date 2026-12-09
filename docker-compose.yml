@@ -6,6 +6,13 @@ services:
       - .:/usr/src/app
       - ./config/signal:/home/.local/share/signal-cli
     command: sh -c "yarn install && yarn build && node dist/app.js"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:' + (process.env.HEALTH_PORT || 3000) + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     env_file:
       - .env
     depends_on:
@@ -20,6 +27,7 @@ services:
       - ./config/signal:/home/.local/share/signal-cli
     environment:
       - MODE=json-rpc
+    restart: unless-stopped
     networks:
       - app-network
   postgres:

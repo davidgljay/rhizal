@@ -97,6 +97,131 @@ describe('WebSocketManager', () => {
         expect(console.error).toHaveBeenCalledWith('WebSocket message:', invalidMessageData);
     });
 
+    describe('reconnect and heartbeat', () => {
+        let sockets;
+        const handler = (ws, event) => ws.on.mock.calls.find(call => call[0] === event)[1];
+
+        beforeEach(() => {
+            jest.useFakeTimers();
+            sockets = [];
+            WebSocket.mockImplementation(() => {
+                const ws = { on: jest.fn(), close: jest.fn(), terminate: jest.fn(), ping: jest.fn() };
+                sockets.push(ws);
+                return ws;
+            });
+            jest.spyOn(console, 'log').mockImplementation();
+        });
+
+        afterEach(() => {
+            webSocketManager.disconnect_all();
+            webSocketManager.connections = {};
+            jest.useRealTimers();
+        });
+
+        it('reconnects with exponential backoff after the socket closes', () => {
+            webSocketManager.connect(jest.fn(), '+1555');
+            expect(sockets).toHaveLength(1);
+
+            handler(sockets[0], 'close')(1006);
+            jest.advanceTimersByTime(999);
+            expect(sockets).toHaveLength(1);
+            jest.advanceTimersByTime(1);
+            expect(sockets).toHaveLength(2);
+            expect(webSocketManager.websockets['+1555']).toBe(sockets[1]);
+
+            handler(sockets[1], 'close')(1006);
+            jest.advanceTimersByTime(1999);
+            expect(sockets).toHaveLength(2);
+            jest.advanceTimersByTime(1);
+            expect(sockets).toHaveLength(3);
+        });
+
+        it('resets the backoff once a connection opens', () => {
+            webSocketManager.connect(jest.fn(), '+1555');
+            handler(sockets[0], 'close')(1006);
+            jest.advanceTimersByTime(1000);
+            handler(sockets[1], 'open')();
+            expect(webSocketManager.connections['+1555'].attempts).toBe(0);
+
+            handler(sockets[1], 'close')(1006);
+            jest.advanceTimersByTime(1000);
+            expect(sockets).toHaveLength(3);
+        });
+
+        it('caps the backoff delay at 60 seconds', () => {
+            webSocketManager.connect(jest.fn(), '+1555');
+            for (let i = 0; i < 10; i++) {
+                handler(sockets[sockets.length - 1], 'close')(1006);
+                jest.advanceTimersByTime(60000);
+            }
+            expect(sockets).toHaveLength(11);
+        });
+
+        it('does not reconnect after disconnect()', () => {
+            webSocketManager.connect(jest.fn(), '+1555');
+            webSocketManager.disconnect('+1555');
+            expect(sockets[0].close).toHaveBeenCalled();
+            handler(sockets[0], 'close')(1000);
+            jest.advanceTimersByTime(120000);
+            expect(sockets).toHaveLength(1);
+        });
+
+        it('ignores close events from a socket that was already replaced', () => {
+            webSocketManager.connect(jest.fn(), '+1555');
+            const first = sockets[0];
+            webSocketManager.connect(jest.fn(), '+1555');
+            handler(first, 'close')(1006);
+            jest.advanceTimersByTime(120000);
+            expect(sockets).toHaveLength(2);
+        });
+
+        it('pings while connected and terminates a socket that stops answering', () => {
+            webSocketManager.connect(jest.fn(), '+1555');
+            const ws = sockets[0];
+            handler(ws, 'open')();
+
+            jest.advanceTimersByTime(30000);
+            expect(ws.ping).toHaveBeenCalledTimes(1);
+            handler(ws, 'pong')();
+            jest.advanceTimersByTime(30000);
+            expect(ws.ping).toHaveBeenCalledTimes(2);
+            expect(ws.terminate).not.toHaveBeenCalled();
+
+            // No pong for the second ping.
+            jest.advanceTimersByTime(30000);
+            expect(ws.terminate).toHaveBeenCalled();
+        });
+
+        it('logs instead of crashing when an async handler rejects', async () => {
+            const onReceive = jest.fn().mockRejectedValue(new Error('boom'));
+            console.error = jest.fn();
+            webSocketManager.connect(onReceive, '+1555');
+            handler(sockets[0], 'message')(JSON.stringify({ a: 1 }));
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(console.error).toHaveBeenCalledWith('Error handling WebSocket message:', expect.any(Error));
+        });
+
+        it('reports health per account', () => {
+            expect(webSocketManager.status().healthy).toBe(false);
+            webSocketManager.connect(jest.fn(), '+1555');
+            webSocketManager.connect(jest.fn(), '+1666');
+            handler(sockets[0], 'open')();
+            let status = webSocketManager.status();
+            expect(status.healthy).toBe(false);
+            expect(status.accounts['+1555'].connected).toBe(true);
+            expect(status.accounts['+1666'].connected).toBe(false);
+
+            handler(sockets[1], 'open')();
+            expect(webSocketManager.status().healthy).toBe(true);
+
+            handler(sockets[0], 'close')(1006);
+            status = webSocketManager.status();
+            expect(status.healthy).toBe(false);
+            expect(status.accounts['+1555'].reconnect_attempts).toBe(1);
+        });
+    });
+
    describe('send', () => {
     let clearLocalStorageSpy;
 
@@ -155,6 +280,25 @@ describe('WebSocketManager', () => {
         await webSocketManager.send(recipients, bot_phone, message);
     
         expect(console.error).toHaveBeenCalledWith('Error sending message:', 'Bad Request');
+    });
+
+    it('awaits the response body and returns the parsed JSON', async () => {
+        const mockResponse = { ok: true, json: jest.fn().mockResolvedValue({ timestamp: '123' }) };
+        fetch.mockResolvedValue(mockResponse);
+
+        const data = await webSocketManager.send(['recipient1'], '+0987654321', 'hi');
+
+        expect(data).toEqual({ timestamp: '123' });
+    });
+
+    it('logs an error field from the response body', async () => {
+        const mockResponse = { ok: false, statusText: 'Bad Request', json: jest.fn().mockResolvedValue({ error: 'Untrusted identity' }) };
+        fetch.mockResolvedValue(mockResponse);
+        console.error = jest.fn();
+
+        await webSocketManager.send(['recipient1'], '+0987654321', 'hi');
+
+        expect(console.error).toHaveBeenCalledWith('Error in response:', 'Untrusted identity');
     });
 });
 

@@ -4,39 +4,161 @@ const sqlite = require('better-sqlite3');
 const fs = require('fs');
 const path = require('path');
 
+const RECONNECT_BASE_DELAY_MS = 1000;
+const RECONNECT_MAX_DELAY_MS = 60000;
+const HEARTBEAT_INTERVAL_MS = 30000;
+
 class WebSocketManager {
     constructor() {
         this.websockets = {};
+        this.connections = {};
     }
 
     connect(on_receive, account_phone) {
+        // Each account keeps one connection record that survives reconnects.
+        const existing = this.connections[account_phone];
+        if (existing) {
+            this._clear_timers(existing);
+        }
+        this.connections[account_phone] = {
+            on_receive,
+            attempts: 0,
+            connected: false,
+            stopped: false,
+            last_connected_at: null,
+            last_message_at: null,
+            reconnect_timer: null,
+            heartbeat_timer: null,
+            awaiting_pong: false,
+        };
+        this._open(account_phone);
+    }
+
+    _open(account_phone) {
+        const conn = this.connections[account_phone];
+        if (!conn || conn.stopped) return;
 
         console.log('Connecting to WebSocket for ' + account_phone + '... ');
 
-        let ws = new WebSocket('ws://signal-cli:8080/v1/receive/' + account_phone);
+        const ws = new WebSocket('ws://signal-cli:8080/v1/receive/' + account_phone);
+        this.websockets[account_phone] = ws;
 
         ws.on('open', () => {
-            console.log('WebSocket connection established');
+            console.log('WebSocket connection established for ' + account_phone);
+            conn.connected = true;
+            conn.attempts = 0;
+            conn.last_connected_at = new Date();
+            this._start_heartbeat(account_phone, ws);
         });
 
-        ws.on('close', () => {
-            console.log('WebSocket connection closed');
-            ws = null;
+        ws.on('pong', () => {
+            conn.awaiting_pong = false;
+        });
+
+        ws.on('close', (code) => {
+            console.log('WebSocket connection closed for ' + account_phone + (code ? ' (code ' + code + ')' : ''));
+            // Ignore close events from a socket that has already been replaced.
+            if (this.websockets[account_phone] !== ws) return;
+            conn.connected = false;
+            this._clear_timers(conn);
+            this._schedule_reconnect(account_phone);
         });
 
         ws.on('error', (err) => {
+            // 'close' always follows 'error', so reconnect is handled there.
             console.error('WebSocket error:', err);
         });
 
         ws.on('message', (data) => {
+            conn.last_message_at = new Date();
+            let parsed;
             try {
-                on_receive(JSON.parse(data));
+                parsed = JSON.parse(data);
             } catch (e) {
                 console.error('Error parsing WebSocket message:', e);
                 console.error('WebSocket message:', data);
+                return;
+            }
+            try {
+                const result = conn.on_receive(parsed);
+                // An async handler that rejects must not crash the process.
+                if (result && typeof result.catch === 'function') {
+                    result.catch(err => console.error('Error handling WebSocket message:', err));
+                }
+            } catch (err) {
+                console.error('Error handling WebSocket message:', err);
             }
         });
-        this.websockets[account_phone] = ws;
+    }
+
+    _start_heartbeat(account_phone, ws) {
+        const conn = this.connections[account_phone];
+        if (conn.heartbeat_timer) clearInterval(conn.heartbeat_timer);
+        conn.awaiting_pong = false;
+        conn.heartbeat_timer = setInterval(() => {
+            if (conn.awaiting_pong) {
+                // No pong since the last ping: the connection is dead but never closed.
+                console.error('WebSocket heartbeat timed out for ' + account_phone + ', reconnecting');
+                ws.terminate();
+                return;
+            }
+            conn.awaiting_pong = true;
+            try {
+                ws.ping();
+            } catch (e) {
+                console.error('WebSocket ping failed for ' + account_phone + ':', e);
+                ws.terminate();
+            }
+        }, HEARTBEAT_INTERVAL_MS);
+    }
+
+    _schedule_reconnect(account_phone) {
+        const conn = this.connections[account_phone];
+        if (!conn || conn.stopped || conn.reconnect_timer) return;
+        const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** conn.attempts, RECONNECT_MAX_DELAY_MS);
+        conn.attempts += 1;
+        console.log('Reconnecting WebSocket for ' + account_phone + ' in ' + delay + 'ms (attempt ' + conn.attempts + ')');
+        conn.reconnect_timer = setTimeout(() => {
+            conn.reconnect_timer = null;
+            this._open(account_phone);
+        }, delay);
+    }
+
+    _clear_timers(conn) {
+        if (conn.heartbeat_timer) clearInterval(conn.heartbeat_timer);
+        if (conn.reconnect_timer) clearTimeout(conn.reconnect_timer);
+        conn.heartbeat_timer = null;
+        conn.reconnect_timer = null;
+    }
+
+    disconnect(account_phone) {
+        const conn = this.connections[account_phone];
+        if (conn) {
+            conn.stopped = true;
+            conn.connected = false;
+            this._clear_timers(conn);
+        }
+        const ws = this.websockets[account_phone];
+        if (ws) ws.close();
+    }
+
+    disconnect_all() {
+        Object.keys(this.connections).forEach(phone => this.disconnect(phone));
+    }
+
+    status() {
+        const accounts = {};
+        let healthy = Object.keys(this.connections).length > 0;
+        for (const [phone, conn] of Object.entries(this.connections)) {
+            accounts[phone] = {
+                connected: conn.connected,
+                reconnect_attempts: conn.attempts,
+                last_connected_at: conn.last_connected_at,
+                last_message_at: conn.last_message_at,
+            };
+            if (!conn.connected) healthy = false;
+        }
+        return { healthy, accounts };
     }
 
     async send(recipients, from_number, message) {
@@ -57,12 +179,12 @@ class WebSocketManager {
             },
             body: JSON.stringify(body)
         })
-        .then(response => {
+        .then(async response => {
             if (!response.ok) {
                 console.error('Error sending message:', response.statusText);
             }
             this.clear_local_storage();
-            const data = response.json()
+            const data = await response.json().catch(() => ({}));
             if (data.error) {
                 console.error('Error in response:', data.error);
             }
