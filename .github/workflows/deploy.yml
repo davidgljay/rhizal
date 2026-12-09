@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - main  # Trigger only on push to the main branch
+  workflow_dispatch:  # Allow a manual redeploy from the Actions tab
+
+# Never let two deploys touch the droplet at once; queue them instead.
+concurrency:
+  group: deploy-droplet
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -31,4 +37,6 @@ jobs:
             cd rhizal &&
             git pull origin main &&
             docker compose pull &&
+            docker compose down --remove-orphans &&
+            (docker ps -aq --filter name=_rhizal- | xargs -r docker rm -f) &&
             docker compose up -d --build --remove-orphans"
