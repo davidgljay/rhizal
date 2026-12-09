@@ -134,32 +134,49 @@ class WebSocketManager {
             });
     }
 
+    // signal-cli keeps the plaintext of every sent message in message_send_log_content so it can
+    // resend when a recipient fails to decrypt. Rhizal clears that table after each send so message
+    // content is not kept at rest. signal-cli-rest-api has no way to pass signal-cli's
+    // --disable-send-log flag, so we write to signal-cli's database directly. Keep the connection
+    // short-lived and wait on signal-cli's lock rather than failing.
+    // Set RHIZAL_CLEAR_SIGNAL_SEND_LOG=false to turn this off.
     clear_local_storage() {
-        //TODO: Confirm that this is the only place that messages are being stored in the local sqlite.
+        if (process.env.RHIZAL_CLEAR_SIGNAL_SEND_LOG === 'false') {
+            return;
+        }
         const baseDir = '/home/.local/share/signal-cli/data';
-        const directories = fs.readdirSync(baseDir, { withFileTypes: true })
-            .filter(dirent => dirent.isDirectory() && dirent.name.endsWith('.d'))
-            .map(dirent => path.join(baseDir, dirent.name));
+        let directories;
+        try {
+            directories = fs.readdirSync(baseDir, { withFileTypes: true })
+                .filter(dirent => dirent.isDirectory() && dirent.name.endsWith('.d'))
+                .map(dirent => path.join(baseDir, dirent.name));
+        } catch (error) {
+            console.error(`Could not read signal-cli data directory ${baseDir}:`, error.message);
+            return;
+        }
 
         for (const dir of directories) {
             const dbPath = path.join(dir, 'account.db');
-            if (fs.existsSync(dbPath)) {
-                const signal_db = sqlite(dbPath);
-                try {
-                    const stmt = signal_db.prepare('DELETE FROM message_send_log_content;');
-                    stmt.run({ dbPath });
-                } catch (error) {
-                    if (error instanceof sqlite.SqliteError && error.code === 'SQLITE_ERROR') {
-                        console.error(`Failed to execute query on ${dbPath}:`, error.message);
-                    } else if (error instanceof Error) {
-                        console.error(`Unexpected error while clearing local storage for ${dbPath}:`, error.message);
-                    } else {
-                        console.error(`Unknown error occurred for ${dbPath}:`, error);
+            if (!fs.existsSync(dbPath)) {
+                continue;
+            }
+            let signal_db;
+            try {
+                signal_db = sqlite(dbPath, { fileMustExist: true, timeout: 5000 });
+                signal_db.prepare('DELETE FROM message_send_log_content;').run();
+            } catch (error) {
+                console.error(`Failed to clear signal-cli send log in ${dbPath}:`, error.message);
+            } finally {
+                if (signal_db) {
+                    try {
+                        signal_db.close();
+                    } catch (error) {
+                        console.error(`Failed to close ${dbPath}:`, error.message);
                     }
                 }
             }
-        };
-    };
+        }
+    }
 
     async get_group_info(bot_phone, group_id) {
         const get_group_info_endpoint = `http://signal-cli:8080/v1/groups/${bot_phone}/group.${group_id}`;
