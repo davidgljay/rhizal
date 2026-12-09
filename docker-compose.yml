@@ -1,6 +1,6 @@
 services:
   rhizal:
-    image: node:23
+    image: node:24-bookworm
     working_dir: /usr/src/app
     volumes:
       - .:/usr/src/app
@@ -15,7 +15,7 @@ services:
       - app-network
 
   signal-cli:
-    image: bbernhard/signal-cli-rest-api:latest
+    image: bbernhard/signal-cli-rest-api:0.102
     volumes:
       - ./config/signal:/home/.local/share/signal-cli
     environment:

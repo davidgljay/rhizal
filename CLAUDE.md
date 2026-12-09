@@ -94,7 +94,7 @@ Available `on_receive` actions: `set_variable`, `set_group_variable`, `set_messa
 
 | Service | Image | Role |
 |---|---|---|
-| `rhizal` | Node 23 (this repo) | Application |
+| `rhizal` | Node 24 LTS (this repo) | Application |
 | `signal-cli` | `bbernhard/signal-cli-rest-api` | Signal protocol bridge (WebSocket on :8080) |
 | `postgres` | PostgreSQL 15 | Primary database |
 | `graphql-engine` | Hasura v2 | GraphQL API over Postgres |
