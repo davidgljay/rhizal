@@ -105,7 +105,9 @@ The app only talks to Postgres via Hasura at `http://graphql-engine:8080/v1/grap
 
 **`scripts_config/community_config.yml`** — Community settings: bot phone number, Signal username/profile, and `access_levels` (named permission groups like `admins`, `greeters`). Each access level lists permissions: `announcement`, `group_comms`, `onboarding`.
 
-**`.env`** (copy from `sample.env`) — `POSTGRES_PASSWORD`, `HASURA_GRAPHQL_ADMIN_SECRET`, `PG_DATABASE_URL`, `HASURA_GRAPHQL_METADATA_DATABASE_URL`.
+**`.env`** (copy from `sample.env`) — `POSTGRES_PASSWORD`, `HASURA_GRAPHQL_ADMIN_SECRET`, `PG_DATABASE_URL`, `HASURA_GRAPHQL_METADATA_DATABASE_URL`. All four are required; compose refuses to start without them, and no secrets live in the compose files. Optional: `RHIZAL_CLEAR_SIGNAL_SEND_LOG=false` stops Rhizal from clearing signal-cli's send log after each message.
+
+`docker-compose.yml` (production) runs Hasura with the console and dev mode off and without query logging. `docker-compose-dev.yml` turns the console and dev mode on and publishes ports on localhost only; never use it on a public server.
 
 **`scripts_config/*.yml`** — Individual conversation scripts. Synced to DB via `yarn script-sync`.
 

@@ -12,6 +12,7 @@ let mockReaddirSync = jest.fn();
 const mockExistsSync = jest.fn();
 const mockSqliteRun = jest.fn();
 const mockSqlitePrepare = jest.fn(() => ({ run: mockSqliteRun }));
+const mockSqliteClose = jest.fn();
 const mockConsoleError = jest.spyOn(console, 'error').mockImplementation();
 jest.spyOn(require('fs'), 'readdirSync').mockImplementation(mockReaddirSync);
 jest.spyOn(require('fs'), 'existsSync').mockImplementation(mockExistsSync);
@@ -20,6 +21,7 @@ jest.mock('better-sqlite3', () => {
     const mockSqliteError = jest.fn();
     return jest.fn(() => ({
         prepare: mockSqlitePrepare,
+        close: mockSqliteClose,
         SqliteError: mockSqliteError,
     }));
 });
@@ -332,37 +334,63 @@ describe('WebSocketManager', () => {
             expect(mockSqliteRun).not.toHaveBeenCalled();
         });
 
-        xit('should handle errors during directory reading', () => {
-            const errorMessage = 'Failed to read directory';
-            mockReaddirSync.mockImplementation(() => {
-                throw new Error(errorMessage);
+        it('should log and return if the signal-cli data directory cannot be read', () => {
+            mockReaddirSync.mockImplementationOnce(() => {
+                throw new Error('Failed to read directory');
             });
 
             webSocketManager.clear_local_storage();
 
-            expect(mockReaddirSync).toHaveBeenCalledWith('/home/.local/share/signal-cli/data', { withFileTypes: true });
-            expect(mockConsoleError).toHaveBeenCalledWith(expect.any(Error));
+            expect(console.error).toHaveBeenCalledWith(
+                'Could not read signal-cli data directory /home/.local/share/signal-cli/data:',
+                'Failed to read directory'
+            );
+            expect(mockSqliteRun).not.toHaveBeenCalled();
         });
 
-        xit('should handle errors during database clearing', () => {
-            const mockDirectories = [
-                { name: 'dir1.d', isDirectory: () => true },
-            ];
+        it('should log and still close the database if clearing fails', () => {
             const mockDbPath = '/home/.local/share/signal-cli/data/dir1.d/account.db';
-            const errorMessage = 'Failed to clear database';
-
-            mockReaddirSync.mockReturnValue(mockDirectories);
+            mockReaddirSync.mockReturnValue([{ name: 'dir1.d', isDirectory: () => true }]);
             mockExistsSync.mockReturnValue(true);
-            mockSqliteRun.mockImplementation(() => {
-                throw new Error(errorMessage);
+            mockSqliteRun.mockImplementationOnce(() => {
+                throw new Error('database is locked');
             });
 
             webSocketManager.clear_local_storage();
 
-            expect(mockReaddirSync).toHaveBeenCalledWith('/home/.local/share/signal-cli/data', { withFileTypes: true });
-            expect(mockExistsSync).toHaveBeenCalledWith(mockDbPath);
-            expect(mockSqliteRun).toHaveBeenCalledWith(mockDbPath);
-            expect(mockConsoleError).toHaveBeenCalledWith(expect.any(Error));
+            expect(console.error).toHaveBeenCalledWith(
+                `Failed to clear signal-cli send log in ${mockDbPath}:`,
+                'database is locked'
+            );
+            expect(mockSqliteClose).toHaveBeenCalledTimes(1);
+        });
+
+        it('should close each database after clearing it', () => {
+            mockReaddirSync.mockReturnValue([
+                { name: 'dir1.d', isDirectory: () => true },
+                { name: 'dir2.d', isDirectory: () => true },
+            ]);
+            mockExistsSync.mockReturnValue(true);
+
+            webSocketManager.clear_local_storage();
+
+            expect(sqlite).toHaveBeenCalledWith(
+                '/home/.local/share/signal-cli/data/dir1.d/account.db',
+                { fileMustExist: true, timeout: 5000 }
+            );
+            expect(mockSqliteClose).toHaveBeenCalledTimes(2);
+        });
+
+        it('should do nothing when RHIZAL_CLEAR_SIGNAL_SEND_LOG is false', () => {
+            process.env.RHIZAL_CLEAR_SIGNAL_SEND_LOG = 'false';
+            try {
+                webSocketManager.clear_local_storage();
+            } finally {
+                delete process.env.RHIZAL_CLEAR_SIGNAL_SEND_LOG;
+            }
+
+            expect(mockReaddirSync).not.toHaveBeenCalled();
+            expect(sqlite).not.toHaveBeenCalled();
         });
     });
 
