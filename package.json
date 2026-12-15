@@ -8,7 +8,7 @@
     "dev-start": "docker compose -f docker-compose-dev.yml up",
     "stop": "docker compose down",
     "docker-build": "yarn build",
-    "build": "babel src --out-dir dist --copy-files --no-copy-ignored --ignore 'src/tests/**'",
+    "build": "babel src --out-dir dist --copy-files --no-copy-ignored --ignore 'src/tests/**','src/panel/public/**' && rm -rf dist/panel/public && cp -r src/panel/public dist/panel/public",
     "wipe-db": "docker compose run --rm rhizal node dist/wipe.js",
     "rhizal-init": "docker compose run --rm rhizal node dist/init.js",
     "migrate": "docker compose run --rm rhizal node dist/migrate.js",

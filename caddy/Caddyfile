@@ -1,0 +1,11 @@
+# HTTPS for the admin panel. Caddy gets and renews the certificate for PANEL_DOMAIN.
+# No access log is configured, so requests (and their cookies) aren't written to disk.
+{$PANEL_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Only the panel is published. Hasura, Postgres, signal-cli and the bot stay internal.
+	reverse_proxy panel:4000
+}

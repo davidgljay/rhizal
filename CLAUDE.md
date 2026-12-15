@@ -31,6 +31,9 @@ yarn rhizal-init
 # Sync YAML scripts to DB after editing scripts_config/
 yarn script-sync
 
+# Apply SQL migrations (src/initialization/migrations/) and reload Hasura metadata; idempotent, run on every deploy
+yarn migrate
+
 # Wipe and recreate DB schema
 yarn wipe-db
 ```
@@ -61,7 +64,11 @@ Signal network
 - **`src/apis/graphql.js`** — Thin HTTP wrapper around Hasura for all queries/mutations.
 - **`src/handlers/receive_message.js`** — Core business logic: `receive_message` (DM), `receive_group_message` (group), `receive_reply` (reply to bot in group), `group_join_or_leave`.
 - **`src/helpers/rhizal_parser.js`** — Parses and executes YAML scripts (variable interpolation, conditionals, actions).
-- **`src/helpers/hashtag_commands.js`** — Detects and routes hashtag-based cross-group messages.
+- **`src/helpers/hashtag_commands.js`** — Detects and routes hashtag-based cross-group messages (also `#login` / `#logout` for the admin panel).
+- **`src/handlers/panel_commands.js`** — `#login` sign-in codes, `#logout`, and STOP/START announcement opt-out.
+- **`src/models/announcement.js`** — Audience filters, tracked sending with progress/stop, scheduled sends (polled every minute by `app.js`).
+- **`src/routes/internal_api.js`** — Token-protected API on the bot's health port that the panel calls to send DMs, restart onboarding, erase members and start announcements.
+- **`src/panel/`** — The optional admin panel service (`dist/panel/server.js`): `auth.js` (codes, sessions), `api.js` (JSON API, audit events), `script_tools.js` (validation, dry-run chat), `clients.js` (Hasura via short-lived JWTs for roles `panel`/`panel_auth`, never the admin secret), `public/` (plain browser JS, copied to dist unbuilt).
 
 ### The Script System
 
@@ -111,7 +118,9 @@ The app only talks to Postgres via Hasura at `http://graphql-engine:8080/v1/grap
 
 `docker-compose.yml` (production) builds the app from `Dockerfile` (locked, production-only dependencies, non-root) and passes each service only the variables it needs. It runs Hasura with the console and dev mode off and without query logging. `docker-compose-dev.yml` turns the console and dev mode on and publishes ports on localhost only; never use it on a public server.
 
-**`scripts_config/*.yml`** — Individual conversation scripts. Synced to DB via `yarn script-sync`.
+**`scripts_config/*.yml`** — Individual conversation scripts. Synced to DB via `yarn script-sync`. With the admin panel on, the DB is the source of truth: panel edits create rows in `script_versions`, and `script-sync` overwrites them with the YAML (recording a new version), so export from the panel before syncing.
+
+**`docker-compose.panel.yml`** — Opt-in admin panel (panel + Caddy for HTTPS, Hasura JWT mode). Enabled by `COMPOSE_FILE`, `PANEL_DOMAIN`, `PANEL_JWT_KEY` and `PANEL_INTERNAL_TOKEN` in `.env`. Hasura role permissions for `panel`/`panel_auth` live in `hasura_rhizal_metadata.json`.
 
 ## Tests
 

@@ -533,7 +533,8 @@
                   "columns": [
                     "name",
                     "informal_name",
-                    "location"
+                    "location",
+                    "step"
                   ],
                   "filter": {
                     "community_id": {
