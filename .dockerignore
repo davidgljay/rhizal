@@ -8,3 +8,4 @@ coverage
 .git
 .github
 .claude
+scripts_config/community_config.local.yml

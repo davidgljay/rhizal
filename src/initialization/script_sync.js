@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
+const { community_config_path } = require('./community_config_path');
 const Community = require('../models/community');
 const Script = require('../models/script');
 const readline = require('readline');
@@ -34,7 +35,7 @@ async function initial_message() {
 }
 
 const get_community_config = function () {
-    const community_config_yaml = fs.readFileSync(path.join(__dirname, '../../scripts_config', 'community_config.yml'), 'utf8');
+    const community_config_yaml = fs.readFileSync(community_config_path(), 'utf8');
     let community_config;
     try {
         community_config = yaml.load(community_config_yaml).community;
