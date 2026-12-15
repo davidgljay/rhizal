@@ -8,6 +8,7 @@ community:
     admins: 
       - announcement
       - group_comms
+      - scripts
     delegates:
       - group_comms
     greeters:

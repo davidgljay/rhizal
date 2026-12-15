@@ -89,6 +89,10 @@ const upload_metadata = async () => {
                 data += chunk;
             });
             res.on('end', () => {
+                if (res.statusCode !== 200) {
+                    reject(new Error(`Hasura refused the metadata (${res.statusCode}): ${data}`));
+                    return;
+                }
                 console.log('Metadata Response:', data);
                 resolve();
             });

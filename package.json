@@ -11,6 +11,7 @@
     "build": "babel src --out-dir dist --copy-files --no-copy-ignored --ignore 'src/tests/**'",
     "wipe-db": "docker compose run --rm rhizal node dist/wipe.js",
     "rhizal-init": "docker compose run --rm rhizal node dist/init.js",
+    "migrate": "docker compose run --rm rhizal node dist/migrate.js",
     "script-sync": "docker compose -f docker-compose-no-signal.yml run --rm rhizal node dist/script_sync.js",
     "signal-config": "docker compose run --rm rhizal node dist/signal_config.js",
     "dev": "nodemon dist/app.js",

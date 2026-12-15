@@ -141,6 +141,34 @@ mutation UpdateSystemScript($name: String!, $script_json: String!) {
         return result.data.update_scripts.affected_rows;
     }
 
+    // Records a version of a script in its history, unless it matches the latest one.
+    static async record_version(script_id, community_id, script_json, source = 'script-sync', author = {}) {
+        const latest = await graphql(`
+query LatestScriptVersion($script_id: uuid!) {
+    script_versions(where: {script_id: {_eq: $script_id}}, order_by: {version: desc}, limit: 1) {
+        version
+        script_json
+    }
+}`, { script_id });
+        const last = latest.data.script_versions[0];
+        if (last && last.script_json === script_json) {
+            return null;
+        }
+        const result = await graphql(`
+mutation InsertScriptVersion($object: script_versions_insert_input!) {
+    insert_script_versions_one(object: $object) { id version }
+}`, { object: {
+            script_id,
+            community_id,
+            script_json,
+            version: last ? last.version + 1 : 1,
+            source,
+            author_membership_id: author.id || null,
+            author_name: author.name || null,
+        } });
+        return result.data.insert_script_versions_one;
+    }
+
     static async get_system_script(script_name) {
         const systemScriptQuery = `
 query GetSystemScript($script_name: String!) {

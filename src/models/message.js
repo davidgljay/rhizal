@@ -111,59 +111,46 @@ mutation CreateMessage($community_id: uuid!, $from_user: Boolean!, $membership_i
         return Message.messageQueue;
     }
 
-    static async send_announcement(community_id, membership_id) {
-        const ANNOUNCEMENT_QUERY = `
-query AnnouncementQuery($community_id: uuid!, $membership_id: uuid!) {
-    communities(where: {id: {_eq: $community_id}}) {
-        id
-        bot_phone
-        memberships {
-            id
-            user {
-                phone
+    // Sends one message through the shared queue and reports whether Signal accepted it.
+    // Only metadata (no text) is logged.
+    static async send_tracked(community_id, membership_id, to_phone, from_phone, text, message_type = 'message', delay = 500) {
+        let ok = false;
+        Message.messageQueue = Message.messageQueue.then(async () => {
+            if (process.env.NODE_ENV !== 'test') {
+                await new Promise(resolve => setTimeout(resolve, delay));
             }
-        }
-        messages(where: 
-            {
-                type: {_eq: "draft_announcement"}, 
-                membership_id: {_eq: $membership_id}}, 
-                limit: 1, 
-                order_by: {created_at: desc}) 
-            {
-            id
-            text
-        }
+            const { timestamp } = (await Signal.send([to_phone], from_phone, text)) || {};
+            if (!timestamp) {
+                return;
+            }
+            ok = true;
+            await Message.create(community_id, membership_id, '', timestamp, false, null, message_type);
+        }).catch(err => {
+            console.error('Error sending message:', err.message || err);
+        });
+        await Message.messageQueue;
+        return ok;
+    }
+
+    // Called by the #announcement script once the author confirms: records the
+    // announcement (so it shows in the panel's history) and sends it to everyone.
+    static async send_announcement(community_id, membership_id) {
+        const DRAFT_QUERY = `
+query AnnouncementDraft($community_id: uuid!, $membership_id: uuid!) {
+    messages(where: {community_id: {_eq: $community_id}, type: {_eq: "draft_announcement"}, membership_id: {_eq: $membership_id}}, limit: 1, order_by: {created_at: desc}) {
+        id
+        text
     }
 }`;
-
-        const result = await graphql(ANNOUNCEMENT_QUERY, { community_id, membership_id });
-        const community = result.data.communities[0];
-        if (!community) {
-            console.error('Community not found');
-            return;
-        }
-        if(!community.messages || community.messages.length === 0) {
+        const result = await graphql(DRAFT_QUERY, { community_id, membership_id });
+        const draft = result.data.messages[0];
+        if (!draft) {
             console.error('No announcement messages found');
             return;
         }
-        const message = community.messages[0];
-        const {bot_phone, memberships} = community;
-        for (const membership of memberships) {
-            const { phone } = membership.user;
-            //TODO: Maybe refactor message.send to have a params object.
-            await Message.send(
-                community_id,
-                membership.id, 
-                phone, 
-                bot_phone, 
-                message.text, 
-                true,
-                null, 
-                "announcement", 
-                500
-            );
-        }
-        
+        const Announcement = require('./announcement');
+        const id = await Announcement.create({ community_id, author_id: membership_id, text: draft.text, source: 'signal' });
+        return await Announcement.run(id);
     }
 
     static async set_message_type(signal_timestamp, type) {
@@ -227,6 +214,7 @@ query SendToPermission($community_id: uuid!, $permission: [String!]!) {
         const permissionMessages = {
             'announcement': 'Congrats, you have been granted announcement permission! You can now use #announcement to send a message to everyone registered with Rhizal. The hashtag will trigger a script which will walk you through the process of drafting and sending an announcement.',
             'group_comms': 'Congrats, you have been granted group comms permissions! You can now communicate between groups where the Rhizal bot is present by using hashtags. For example, if there is a #leaders group, you can send messages to it from another group by typing #leaders.',
+            'scripts': 'You can now edit Rhizal\'s scripts in the admin panel. Send #login to get a sign-in code.',
             'onboarding': 'Congrats, you have been granted onboarding permissions! You should see messages from new members appearing in a group that you\'ve been invited to. You can reply to these messages to respond to people who are joining or who message the Rhizal bot with a question.'
         };
         

@@ -865,58 +865,37 @@ describe('Integration Scenarios', () => {
                 }
             });
 
-            // Announcement query - this will be called when send_announcement action is triggered
-            // Must be set up BEFORE processing "yes"
-            graphqlMock.addResponseForQuery('AnnouncementQuery', {
-                data: {
-                    communities: [{
-                        id: communityId,
-                        bot_phone: botNumber,
-                        memberships: [
-                            {
-                                id: 'membership_2',
-                                user: { phone: '+1111111111' }
-                            },
-                            {
-                                id: 'membership_3',
-                                user: { phone: '+2222222222' }
-                            }
-                        ],
-                        messages: [{
-                            id: 'message_1',
-                            text: 'Test announcement'
-                        }]
-                    }]
-                }
+            // The confirmed draft is recorded as an announcement, then sent to every recipient.
+            graphqlMock.addResponseForQuery('AnnouncementDraft', {
+                data: { messages: [{ id: 'message_1', text: 'Test announcement' }] }
             });
-            
-            // Also add a matcher that checks for the actual query structure
-            graphqlMock.addCustomResponse((query, variables) => {
-                return query.includes('draft_announcement') && 
-                       query.includes('membership_id') &&
-                       variables.community_id === communityId &&
-                       variables.membership_id === 'membership_1';
-            }, {
-                data: {
-                    communities: [{
-                        id: communityId,
-                        bot_phone: botNumber,
-                        memberships: [
-                            {
-                                id: 'membership_2',
-                                user: { phone: '+1111111111' }
-                            },
-                            {
-                                id: 'membership_3',
-                                user: { phone: '+2222222222' }
-                            }
-                        ],
-                        messages: [{
-                            id: 'message_1',
-                            text: 'Test announcement'
-                        }]
-                    }]
-                }
+            graphqlMock.addResponseForQuery('InsertAnnouncement', {
+                data: { insert_announcements_one: { id: 'announcement_1' } }
+            });
+            graphqlMock.addResponseForQuery('GetAnnouncement', {
+                data: { announcements_by_pk: {
+                    id: 'announcement_1', text: 'Test announcement', status: 'queued',
+                    audience: { kind: 'everyone' }, community_id: communityId,
+                    community: { id: communityId, bot_phone: botNumber }
+                } }
+            });
+            graphqlMock.addResponseForQuery('ClaimAnnouncement', {
+                data: { update_announcements: { affected_rows: 1 } }
+            });
+            graphqlMock.addResponseForQuery('AnnouncementRecipients', {
+                data: { memberships: [
+                    { id: 'membership_2', name: 'A', informal_name: null, user: { phone: '+1111111111' } },
+                    { id: 'membership_3', name: 'B', informal_name: null, user: { phone: '+2222222222' } }
+                ] }
+            });
+            graphqlMock.addResponseForQuery('AnnouncementProgress', {
+                data: { update_announcements_by_pk: { id: 'announcement_1', status: 'sending' } }
+            });
+            graphqlMock.addResponseForQuery('AnnouncementStatus', {
+                data: { announcements_by_pk: { status: 'sending' } }
+            });
+            graphqlMock.addResponseForQuery('AnnouncementProgress', {
+                data: { update_announcements_by_pk: { id: 'announcement_1', status: 'sent' } }
             });
 
             // Create announcement messages (one per membership)

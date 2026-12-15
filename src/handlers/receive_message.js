@@ -6,6 +6,7 @@ const GroupThread = require('../models/group_thread');
 const Signal = require('../apis/signal');
 const { graphql } = require('../apis/graphql');
 const { bot_message_hashtag } = require('../helpers/hashtag_commands');
+const { handle_opt_out } = require('./panel_commands');
 
 
 const queries = {
@@ -167,6 +168,9 @@ export async function receive_message(sender, recipient, message, sent_time, sen
         return;
     }
     // await Message.create(community.id, membership.id, '', sent_time, true);
+    if (await handle_opt_out(membership, message)) {
+        return;
+    }
     if (message.match(/#[\w]+/)) {
         const hashtag = message.match(/#[\w]+/)[0];
         const command_triggered = await bot_message_hashtag(hashtag, membership, community, message);

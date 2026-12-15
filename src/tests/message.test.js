@@ -148,57 +148,32 @@ describe('Message', () => {
     });
 
     describe('send_announcement', () => {
-        it('should send an announcement to all members of a community', async () => {
-            const mockCommunity = {
-                id: 'community_1',
-                bot_phone: 'bot_phone',
-                memberships: [
-                    { id: 'membership_1', user: { phone: 'user1' } },
-                    { id: 'membership_2', user: { phone: 'user2' } }
-                ],
-                messages: [
-                    { id: 'message_1', text: 'draft announcement' }
-                ]
-            };
-            const mockSend = jest.spyOn(Message, 'send').mockResolvedValue({});
+        const Announcement = require('../models/announcement');
 
-            graphql.mockResolvedValue({ data: { communities: [mockCommunity] } });
+        it('records the latest draft as an announcement and sends it', async () => {
+            graphql.mockResolvedValueOnce({ data: { messages: [{ id: 'message_1', text: 'draft announcement' }] } });
+            const create = jest.spyOn(Announcement, 'create').mockResolvedValue('announcement_1');
+            const run = jest.spyOn(Announcement, 'run').mockResolvedValue({ sent: 2 });
 
-            await Message.send_announcement('community_1', 'membership_1');
+            const result = await Message.send_announcement('community_1', 'membership_1');
 
-            expect(graphql).toHaveBeenCalledWith(expect.any(String), { community_id: 'community_1', membership_id: 'membership_1' });
-            expect(mockSend).toHaveBeenCalledTimes(2);
-            expect(mockSend).toHaveBeenNthCalledWith(1, 'community_1', 'membership_1', 'user1', 'bot_phone', 'draft announcement', true, null, "announcement", 500);
-            expect(mockSend).toHaveBeenNthCalledWith(2, 'community_1', 'membership_2', 'user2', 'bot_phone', 'draft announcement', true, null, "announcement", 500);
-
-            mockSend.mockRestore();
+            expect(graphql).toHaveBeenCalledWith(expect.stringContaining('draft_announcement'), { community_id: 'community_1', membership_id: 'membership_1' });
+            expect(create).toHaveBeenCalledWith({ community_id: 'community_1', author_id: 'membership_1', text: 'draft announcement', source: 'signal' });
+            expect(run).toHaveBeenCalledWith('announcement_1');
+            expect(result).toEqual({ sent: 2 });
+            create.mockRestore();
+            run.mockRestore();
         });
 
-        it('should not send an announcement if no draft announcement is found', async () => {
-            const mockCommunity = {
-                id: 'community_1',
-                bot_phone: 'bot_phone',
-                memberships: [
-                    { id: 'membership_1', user: { phone: 'user1' } }
-                ],
-                messages: []
-            };
-
-            graphql.mockResolvedValue({ data: { communities: [mockCommunity] } });
+        it('does nothing when there is no draft', async () => {
+            graphql.mockResolvedValueOnce({ data: { messages: [] } });
+            const create = jest.spyOn(Announcement, 'create');
 
             await Message.send_announcement('community_1', 'membership_1');
 
-            expect(graphql).toHaveBeenCalledWith(expect.any(String), { community_id: 'community_1', membership_id: 'membership_1' });
+            expect(create).not.toHaveBeenCalled();
             expect(Signal.send).not.toHaveBeenCalled();
-        });
-
-        it('should not send an announcement if the community is not found', async () => {
-            graphql.mockResolvedValue({ data: { communities: [] } });
-
-            await Message.send_announcement('community_1', 'membership_1');
-
-            expect(graphql).toHaveBeenCalledWith(expect.any(String), { community_id: 'community_1', membership_id: 'membership_1' });
-            expect(Signal.send).not.toHaveBeenCalled();
+            create.mockRestore();
         });
 
         it('should handle errors when sending an announcement', async () => {
@@ -209,6 +184,23 @@ describe('Message', () => {
         });
     });
 
+    describe('send_tracked', () => {
+        it('reports success and logs metadata only', async () => {
+            Signal.send.mockResolvedValueOnce({ timestamp: 123 });
+            graphql.mockResolvedValueOnce({ data: { insert_messages_one: { id: 'm', membership: { id: 'x', user: { phone: 'p' } }, community: { id: 'c', bot_phone: 'b' }, type: 'announcement' } } });
+
+            const ok = await Message.send_tracked('c', 'x', 'p', 'b', 'Hello', 'announcement', 0);
+
+            expect(ok).toBe(true);
+            expect(Signal.send).toHaveBeenCalledWith(['p'], 'b', 'Hello');
+            expect(graphql.mock.calls[0][1]).toEqual(expect.objectContaining({ text: '', message_type: 'announcement' }));
+        });
+
+        it('reports failure when Signal returns no timestamp', async () => {
+            Signal.send.mockResolvedValueOnce({});
+            expect(await Message.send_tracked('c', 'x', 'p', 'b', 'Hello', 'announcement', 0)).toBe(false);
+        });
+    });
 
     describe('send_to_permission', () => {
 
