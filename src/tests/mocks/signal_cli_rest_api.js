@@ -30,8 +30,6 @@ class SignalCliRestApiMock {
         this.getGroupInfoError = null;
         this.groupInfoData = { members: [] };
         
-        this.clearLocalStorageCalled = false;
-        
         // Reset Jest mock function call history
         this.send.mockClear();
         this.leave_group.mockClear();
@@ -57,7 +55,6 @@ class SignalCliRestApiMock {
             throw error;
         }
         
-        this.clearLocalStorageCalled = true;
         return { timestamp: this.sendTimestamp };
     })
 
@@ -119,14 +116,6 @@ class SignalCliRestApiMock {
         }
         return Promise.resolve(this.groupInfoData);
     })
-
-    /**
-     * Mock implementation of clear_local_storage method
-     * This is called internally by send, but can be called directly for testing
-     */
-    clear_local_storage() {
-        this.clearLocalStorageCalled = true;
-    }
 
     /**
      * Configure send to return an error

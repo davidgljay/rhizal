@@ -1,8 +1,5 @@
 const WebSocket = require('ws');
 const fetch = require('node-fetch');
-const sqlite = require('better-sqlite3');
-const fs = require('fs');
-const path = require('path');
 
 const RECONNECT_BASE_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 60000;
@@ -75,8 +72,8 @@ class WebSocketManager {
             try {
                 parsed = JSON.parse(data);
             } catch (e) {
-                console.error('Error parsing WebSocket message:', e);
-                console.error('WebSocket message:', data);
+                // Don't log the payload itself: it can contain message text and member IDs.
+                console.error('Error parsing WebSocket message (' + (data ? data.length : 0) + ' bytes):', e.message);
                 return;
             }
             try {
@@ -183,7 +180,6 @@ class WebSocketManager {
             if (!response.ok) {
                 console.error('Error sending message:', response.statusText);
             }
-            this.clear_local_storage();
             const data = await response.json().catch(() => ({}));
             if (data.error) {
                 console.error('Error in response:', data.error);
@@ -254,50 +250,6 @@ class WebSocketManager {
             .catch(error => {
             console.error('Error sending emoji reaction:', error);
             });
-    }
-
-    // signal-cli keeps the plaintext of every sent message in message_send_log_content so it can
-    // resend when a recipient fails to decrypt. Rhizal clears that table after each send so message
-    // content is not kept at rest. signal-cli-rest-api has no way to pass signal-cli's
-    // --disable-send-log flag, so we write to signal-cli's database directly. Keep the connection
-    // short-lived and wait on signal-cli's lock rather than failing.
-    // Set RHIZAL_CLEAR_SIGNAL_SEND_LOG=false to turn this off.
-    clear_local_storage() {
-        if (process.env.RHIZAL_CLEAR_SIGNAL_SEND_LOG === 'false') {
-            return;
-        }
-        const baseDir = '/home/.local/share/signal-cli/data';
-        let directories;
-        try {
-            directories = fs.readdirSync(baseDir, { withFileTypes: true })
-                .filter(dirent => dirent.isDirectory() && dirent.name.endsWith('.d'))
-                .map(dirent => path.join(baseDir, dirent.name));
-        } catch (error) {
-            console.error(`Could not read signal-cli data directory ${baseDir}:`, error.message);
-            return;
-        }
-
-        for (const dir of directories) {
-            const dbPath = path.join(dir, 'account.db');
-            if (!fs.existsSync(dbPath)) {
-                continue;
-            }
-            let signal_db;
-            try {
-                signal_db = sqlite(dbPath, { fileMustExist: true, timeout: 5000 });
-                signal_db.prepare('DELETE FROM message_send_log_content;').run();
-            } catch (error) {
-                console.error(`Failed to clear signal-cli send log in ${dbPath}:`, error.message);
-            } finally {
-                if (signal_db) {
-                    try {
-                        signal_db.close();
-                    } catch (error) {
-                        console.error(`Failed to close ${dbPath}:`, error.message);
-                    }
-                }
-            }
-        }
     }
 
     async get_group_info(bot_phone, group_id) {
