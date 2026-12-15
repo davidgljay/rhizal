@@ -24,6 +24,22 @@ Rhizal is a being optimized for security but is still in early development. Not 
 
 Messages are sent and received via bbernhard/signal-cli-rest-api, which implements signal-cli to interact with the Signal network. They are then transmitted via a Docker network to Rhizal. Logged messages and associated data are stored in Hasura for now, though this can be easily swapped for any graphQL interface via environment variables.
 
+How the default deployment limits what is kept and who can reach it:
+
+* signal-cli's message send log (which would otherwise keep the text of every sent message for a day) is turned off in `signal-cli/config.json`, and signal-cli does not save attachments, stories, avatars or stickers.
+* The Rhizal app runs from a built image as an unprivileged user. It cannot read the repo checkout, `.env`, or signal-cli's data directory, which holds the bot's Signal identity keys.
+* Each container receives only the secrets it needs, and container logs are rotated (3 files of 10 MB each).
+* The role groups Rhizal creates at setup use disappearing messages (one week by default; see `role_group_disappearing_seconds` below). Groups created before this change keep their old setting; turn disappearing messages on in Signal for each of them.
+* Permissions are re-checked against role-group membership on every join/leave and every 15 minutes.
+
+### Deploying
+
+The included GitHub Action deploys on every push to `main`. Before relying on it:
+
+1. Protect `main` (Settings → Branches): require a reviewed pull request and block force pushes, since a merge is a deploy.
+2. Add a `DROPLET_HOST_KEY` secret containing the output of `ssh-keyscan -t ed25519 <droplet ip>`, checked against the key shown in the droplet console, so deploys only ever talk to your server.
+3. Optionally deploy as a non-root user: create a user that owns `~/rhizal` and is in the `docker` group, put its name in a `DROPLET_USER` secret, and limit the deploy key in that user's `~/.ssh/authorized_keys` with `restrict,command="..."` so the key can only run the deploy. Membership in the `docker` group is equivalent to root, so the key restriction is what actually limits it.
+
 
 ## Getting Started
 
@@ -33,7 +49,9 @@ To install a local instance of Rhizal you will need to:
 2. Find a phone number that can receive text messages to set up your Signal account. This number will need to be able to receive one text message and must not otherwise be associated with a Signal account (as other Signal communications could be disrupted or become confusing if mixed with Rhizal.)
 3. Modify `/scripts_config/community_config.yml` to reflect information about your community, the phone number you will be using and your desired Signal username.
 4. Modify the scripts in `/scripts_config` to meet your goals (see below). This step can also be done later.
-5. Run `npm run rhizal-init` or `yarn rhizal-init` and follow the instructions.
+5. Copy `sample.env` to `.env` and replace every `CHANGE_ME` value.
+6. Create signal-cli's data folder, owned by the user signal-cli runs as: `mkdir -p config/signal && sudo chown -R 1000:1000 config/signal`.
+7. Run `npm run rhizal-init` or `yarn rhizal-init` and follow the instructions.
 
 If you run into problems, you can use `npm run wipe-db` and `npm run rhizal-init` to try again.
 
@@ -48,6 +66,7 @@ community:
   description: "Rhizal is a lightweight chatbot for community organizing on Signal." //The description that will appear attached to your signal profile.
   signal_username: "rhizal_local" // Your preferred username on Signal (will probably have a number appended.)
   signal_profile_name: "Rhizal Local" // Your preferred Signal profile name
+  role_group_disappearing_seconds: 604800 // Optional. Disappearing-message timer for the role groups created at setup (default one week; 0 keeps messages forever)
   access_levels: // A list of groups which will be created to manage access to Rhizal. They can be named arbitrarily.
     - admins: // This will create an "admins" group with the following permissions
       - announcement // Can make announcements to all Rhizal members with #announcement

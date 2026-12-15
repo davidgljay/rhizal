@@ -126,6 +126,21 @@ query GetScript($id:uuid!) {
         return await this.parser.receive(step, this.vars, message)
     }
 
+    // System scripts (such as "announcement") belong to the "system" community and are
+    // shared by every community. Returns the number of scripts updated.
+    static async update_system_script(name, script_json) {
+        const result = await graphql(`
+mutation UpdateSystemScript($name: String!, $script_json: String!) {
+    update_scripts(
+        where: {name: {_eq: $name}, community: {name: {_eq: "system"}}},
+        _set: {script_json: $script_json}
+    ) {
+        affected_rows
+    }
+}`, { name, script_json });
+        return result.data.update_scripts.affected_rows;
+    }
+
     static async get_system_script(script_name) {
         const systemScriptQuery = `
 query GetSystemScript($script_name: String!) {

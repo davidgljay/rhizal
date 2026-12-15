@@ -1,9 +1,14 @@
 const webSocketManager = require('./apis/signal');
 const { receive_raw_message } = require('./routes/ws');
+const { group_join_or_leave } = require('./handlers/receive_message');
 const Community = require('./models/community');
 const { start_health_server } = require('./health');
 
 const STARTUP_RETRY_DELAY_MS = 5000;
+// Permissions are re-checked on every group join/leave event, and also on this timer so a
+// missed event or a failed check can't leave someone with permissions they've lost.
+const PERMISSION_AUDIT_INTERVAL_MS = parseInt(process.env.PERMISSION_AUDIT_INTERVAL_MS || '', 10) || 15 * 60 * 1000;
+const audit_timers = [];
 
 const health_server = start_health_server(webSocketManager);
 
@@ -13,6 +18,9 @@ async function start() {
         const bot_phones = await Community.get_bot_phones();
         bot_phones.forEach(bot_phone => {
             webSocketManager.connect(receive_raw_message, bot_phone);
+            audit_timers.push(setInterval(() => {
+                group_join_or_leave(bot_phone).catch(err => console.error('Scheduled permission audit failed:', err.message || err));
+            }, PERMISSION_AUDIT_INTERVAL_MS));
         });
     } catch (err) {
         console.error('Could not load bot phone numbers, retrying in ' + STARTUP_RETRY_DELAY_MS + 'ms:', err.message || err);
@@ -26,6 +34,7 @@ process.on('unhandledRejection', (reason) => {
 
 function shutdown(signal) {
     console.log('Received ' + signal + ', shutting down');
+    audit_timers.forEach(clearInterval);
     webSocketManager.disconnect_all();
     health_server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();

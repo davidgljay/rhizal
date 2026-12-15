@@ -235,11 +235,12 @@ class RhyzalParser {
         }
     };
 
+    // Replace {{name}} placeholders in one pass. Values are inserted literally, so text a
+    // member sends (which may itself contain "{{...}}" or "$&") is never expanded again.
     insert_variables(message, vars) {
-        for (const key in vars) {
-            message = message.replace(new RegExp(`{{${key}}}`, 'g'), vars[key]);
-        }
-        return message;
+        return message.replace(/{{(\w+)}}/g, (placeholder, key) =>
+            Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : placeholder
+        );
     }
 
 }

@@ -197,7 +197,8 @@ export async function receive_group_message(internal_group_id, message, from_pho
     if (!community) {
         return;
     }
-    if (!membership.permissions.includes('group_comms')) {
+    // Ignore people who aren't members, or who lack group_comms permission.
+    if (!membership || !membership.permissions || !membership.permissions.includes('group_comms')) {
         return;
     }
     const group_thread = await GroupThread.find_or_create_group_thread(group_id, community.id);
@@ -262,7 +263,6 @@ export async function receive_reply(message, from_phone, bot_phone, reply_to_tim
     const expandedMessage = `Message from ${membership.name}: ${message}`;
 
     // Relay message to the member that the admin received a message about
-    console.log('relaying message to', about_member_phone);
     await Message.send(membership.community_id, membership.id, about_member_phone, bot_phone, expandedMessage, false);
     
 }
@@ -292,54 +292,104 @@ export async function new_member_joined_group(bot_phone, user_phone, permissions
 }
 
 
+// Audits run one at a time per bot. A join/leave event that arrives while an
+// audit is running queues exactly one more run, so no change is missed and two
+// runs never create the same membership twice.
+const running_audits = {};
+
 export async function group_join_or_leave(bot_phone) {
-    // Perform an audit of all group permissions to ensure that the user has the correct permissions.
+    const state = running_audits[bot_phone];
+    if (state) {
+        state.rerun = true;
+        return state.promise;
+    }
+    const entry = { rerun: false };
+    running_audits[bot_phone] = entry;
+    entry.promise = (async () => {
+        try {
+            do {
+                entry.rerun = false;
+                await audit_group_permissions(bot_phone);
+            } while (entry.rerun);
+        } finally {
+            delete running_audits[bot_phone];
+        }
+    })();
+    return entry.promise;
+}
+
+// Signal may list a member by phone number instead of by UUID. Rhizal keys users by UUID,
+// so convert any phone number through the bot's contacts. Returns null if it can't.
+function to_member_uuid(member, contacts) {
+    if (typeof member !== 'string' || member.length === 0) {
+        return null;
+    }
+    if (member.startsWith('+')) {
+        return contacts[member] || null;
+    }
+    return member;
+}
+
+function unique(list) {
+    return [...new Set(list)];
+}
+
+// Recompute every member's permissions from the role groups they are in.
+//
+// If a group's member list can't be read, the permissions that group grants are left
+// exactly as they are (nobody gains or loses them on this run), and every other group is
+// still applied, so one unreadable group can't stop someone being removed from another.
+async function audit_group_permissions(bot_phone) {
     const result = await graphql(queries.get_permissions_groups_query, { bot_phone });
     const member_permissions = {};
     const new_members = [];
+    const held_permissions = new Set();
+    const memberships = result.data.memberships || [];
+    const registered_members = memberships.map(m => m.user.phone);
     const contacts = await Signal.get_contacts(bot_phone);
     for (const group of result.data.group_threads) {
-        const group_info = await Signal.get_group_info(bot_phone, group.group_id);
-        if (group_info instanceof Error) {
-            console.error('Error updating membership permissions:', group_info);
-            return;
+        let group_info;
+        try {
+            group_info = await Signal.get_group_info(bot_phone, group.group_id);
+        } catch (err) {
+            group_info = err instanceof Error ? err : new Error(String(err));
+        }
+        if (group_info instanceof Error || !group_info || !Array.isArray(group_info.members)) {
+            console.error('Could not read members of a role group; leaving its permissions unchanged this run:', group_info instanceof Error ? group_info.message : 'no member list');
+            (group.permissions || []).forEach(p => held_permissions.add(p));
+            continue;
         }
         for (const member of group_info.members) {
-            let member_uuid;
-            // If Signal returned the member's phone number, get the member's UUID
-            if (member.startsWith('+') && member.length < 13) {
-                member_uuid = contacts[member];
-            } else {
-                member_uuid = member;
+            const member_uuid = to_member_uuid(member, contacts);
+            if (!member_uuid) {
+                console.error('Skipping a role group member whose Signal ID could not be resolved');
+                continue;
             }
-            // Add the member's permissions for this group to the member's permissions hash
-            if (member_permissions[member_uuid]) {
-                    member_permissions[member_uuid] = member_permissions[member_uuid].concat(group.permissions);
-                } else {
-                    member_permissions[member_uuid] = group.permissions;
-                }
-            const registered_members = result.data.memberships.map(m => m.user.phone);
-            // If the member is not already registered, add them to the new members list
+            member_permissions[member_uuid] = unique((member_permissions[member_uuid] || []).concat(group.permissions || []));
             if (!registered_members.includes(member_uuid)) {
                 new_members.push(member_uuid);
-            };
-        };
-    };
+            }
+        }
+    }
     // Create new memberships for the new members
-    for (const member of [...new Set(new_members)]) {
+    for (const member of unique(new_members)) {
         await new_member_joined_group(bot_phone, member, member_permissions[member]);
-    };
+    }
     // Update the existing memberships with the new permissions
-    for (const member of result.data.memberships) {
+    for (const member of memberships) {
         const membership = new Membership(member);
-        if (!member_permissions[member.user.phone]) {
-            if (membership.permissions.length > 0) {
+        const current = membership.permissions || [];
+        const kept = current.filter(p => held_permissions.has(p));
+        const computed = (member_permissions[member.user.phone] || []).filter(p => !held_permissions.has(p));
+        const target = unique(computed.concat(kept));
+        if (target.length === 0) {
+            if (current.length > 0) {
                 await Membership.update_permissions(membership.id, []);
             }
             continue;
         }
-        const updateResult = await Membership.update_permissions(membership.id, member_permissions[member.user.phone]);
-        if (updateResult.oldPermissions && updateResult.newPermissions) {
+        const updateResult = await Membership.update_permissions(membership.id, target);
+        if (updateResult && updateResult.oldPermissions && updateResult.newPermissions) {
             const newPermissions = updateResult.newPermissions.filter(
                 perm => !updateResult.oldPermissions.includes(perm)
             );
@@ -348,7 +398,7 @@ export async function group_join_or_leave(bot_phone) {
             }
         }
     }
-};
+}
 
 export async function new_member(phone, community, message, user, sent_time) {
     const membership = await Membership.create(phone, community, user);

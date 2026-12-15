@@ -59,6 +59,29 @@ describe('rhyzal_parser', () => {
         jest.clearAllMocks();
     });
 
+    describe('insert_variables', () => {
+        const parser = new RhyzalParser(JSON.stringify({}));
+
+        it('replaces known placeholders', () => {
+            expect(parser.insert_variables('Hi {{name}}, from {{bot_phone}}', { name: 'Ana', bot_phone: '+1555' }))
+                .toBe('Hi Ana, from +1555');
+        });
+
+        it('does not expand placeholders that appear inside a member\'s own text', () => {
+            const vars = { message: 'my number is {{phone}}', phone: 'uuid-secret' };
+            expect(parser.insert_variables('You said: {{message}}', vars)).toBe('You said: my number is {{phone}}');
+        });
+
+        it('inserts $ sequences literally', () => {
+            expect(parser.insert_variables('Got: {{message}}', { message: "cost $& and $' and $`" }))
+                .toBe("Got: cost $& and $' and $`");
+        });
+
+        it('leaves unknown placeholders untouched', () => {
+            expect(parser.insert_variables('Hi {{nobody}}', {})).toBe('Hi {{nobody}}');
+        });
+    });
+
     describe('constructor', () => {
         it('should throw an error for invalid input', () => {
             const invalid = `

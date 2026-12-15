@@ -2,7 +2,7 @@
   send:
     - "Would you like to send an announcement to your entire community? Just enter the message here and I'll confirm that it looks good before sending. You can also cancel this process with #cancel."
   on_receive:
-    if: "regex(message, /#cancel[^a-zA-Z0-9]/)"
+    if: "regex(message, /#cancel\\b/)"
     then:
       - step: 3
     else:
@@ -15,7 +15,8 @@
   send:
     - "Thanks! Does this look good? \n\n{{message}}\n\nPlease respond with 'yes' to send or 'no' to cancel."
   on_receive:
-    if: "regex(message, /yes/)"
+    # Only an unambiguous "yes" sends; "yesterday" or "not yes" cancels.
+    if: "regex(message, /^\\s*yes\\W*$/)"
     then:
       - send_announcement: true
       - step: 2

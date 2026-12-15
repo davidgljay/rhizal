@@ -1,23 +1,36 @@
+# Production compose file.
+#
+# Each service gets only the secrets it needs (no shared env_file), logs are
+# rotated, and the Rhizal app runs from a built image with no access to the
+# repo checkout, .env, or signal-cli's data directory (which holds the bot's
+# Signal identity keys).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   rhizal:
-    image: node:24-bookworm
-    working_dir: /usr/src/app
-    volumes:
-      - .:/usr/src/app
-      - ./config/signal:/home/.local/share/signal-cli
-    command: sh -c "yarn install && yarn build && node dist/app.js"
+    build: .
     restart: unless-stopped
+    environment:
+      HASURA_GRAPHQL_ADMIN_SECRET: ${HASURA_GRAPHQL_ADMIN_SECRET:?set HASURA_GRAPHQL_ADMIN_SECRET in .env}
+      ## Only used by one-off setup commands (rhizal-init, wipe-db), which talk to Postgres directly.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./scripts_config:/usr/src/app/scripts_config:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:' + (process.env.HEALTH_PORT || 3000) + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 120s
-    env_file:
-      - .env
     depends_on:
       - signal-cli
       - graphql-engine
+    logging: *default-logging
     networks:
       - app-network
 
@@ -25,27 +38,38 @@ services:
     image: bbernhard/signal-cli-rest-api:0.102
     volumes:
       - ./config/signal:/home/.local/share/signal-cli
+      ## Turns off signal-cli's message send log (which otherwise keeps the plaintext of
+      ## every sent message for a day) and scrubs phone numbers from its logs.
+      - ./signal-cli/config.json:/etc/signal-cli/config.json:ro
     environment:
-      - MODE=json-rpc
+      MODE: json-rpc
+      ## Rhizal never reads attachments, stories, avatars or stickers; don't keep copies on disk.
+      JSON_RPC_IGNORE_ATTACHMENTS: "true"
+      JSON_RPC_IGNORE_STORIES: "true"
+      JSON_RPC_IGNORE_AVATARS: "true"
+      JSON_RPC_IGNORE_STICKERS: "true"
     restart: unless-stopped
+    logging: *default-logging
     networks:
       - app-network
+
   postgres:
     image: postgres:15
     restart: always
     volumes:
       - db_data:/var/lib/postgresql/data
-    # Use environment variables from local .env file
-    env_file:
-      - .env
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 5s
       timeout: 10s
       retries: 5
       start_period: 5s
+    logging: *default-logging
     networks:
       - app-network
+
   graphql-engine:
     image: hasura/graphql-engine:v2.46.0
     restart: always
@@ -61,34 +85,15 @@ services:
       HASURA_GRAPHQL_ENABLE_TELEMETRY: "false"
       ## query-log is left out on purpose: it records query variables, which include member phone numbers and message text
       HASURA_GRAPHQL_ENABLED_LOG_TYPES: startup, http-log, webhook-log, websocket-log
-      HASURA_GRAPHQL_METADATA_DEFAULTS: '{"backend_configs":{"dataconnector":{"athena":{"uri":"http://data-connector-agent:8081/api/v1/athena"},"mariadb":{"uri":"http://data-connector-agent:8081/api/v1/mariadb"},"mysql8":{"uri":"http://data-connector-agent:8081/api/v1/mysql"},"oracle":{"uri":"http://data-connector-agent:8081/api/v1/oracle"},"snowflake":{"uri":"http://data-connector-agent:8081/api/v1/snowflake"}}}}'
-    # Use environment variables from local .env file
-    env_file:
-      - .env
     depends_on:
-      data-connector-agent:
-        condition: service_healthy
       postgres:
         condition: service_healthy
+    logging: *default-logging
     networks:
       - app-network
-  data-connector-agent:
-    image: hasura/graphql-data-connector:v2.46.0
-    restart: always
-    environment:
-      QUARKUS_LOG_LEVEL: ERROR # FATAL, ERROR, WARN, INFO, DEBUG, TRACE
-      ## https://quarkus.io/guides/opentelemetry#configuration-reference
-      QUARKUS_OPENTELEMETRY_ENABLED: "false"
-      ## QUARKUS_OPENTELEMETRY_TRACER_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/api/v1/athena/health"]
-      interval: 5s
-      timeout: 10s
-      retries: 5
-      start_period: 5s
+
 volumes:
   db_data:
-
 
 networks:
   app-network:

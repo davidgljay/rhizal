@@ -1,0 +1,10 @@
+# Never send secrets, Signal data or local builds into the image build context.
+.env
+.env.*
+config
+node_modules
+dist
+coverage
+.git
+.github
+.claude

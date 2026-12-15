@@ -160,7 +160,8 @@ community:
                 ['announcement', 'group_comms'],
                 mockCommunity,
                 true,
-                'admins'
+                'admins',
+                604800
             );
             expect(GroupThread.create_group_and_invite).toHaveBeenNthCalledWith(2,
                 'Test Community rhizal delegates',
@@ -169,7 +170,8 @@ community:
                 ['group_comms'],
                 mockCommunity,
                 true,
-                'delegates'
+                'delegates',
+                604800
             );
             expect(GroupThread.create_group_and_invite).toHaveBeenNthCalledWith(3,
                 'Test Community rhizal greeters',
@@ -178,7 +180,8 @@ community:
                 ['onboarding'],
                 mockCommunity,
                 true,
-                'greeters'
+                'greeters',
+                604800
             );
 
             expect(consoleLogSpy).toHaveBeenCalledWith('Creating admins group: Test Community rhizal admins');
@@ -253,7 +256,8 @@ community:
                 ['announcement', 'group_comms'],
                 communityWithSpaces,
                 true,
-                'admins'
+                'admins',
+                604800
             );
         });
 
@@ -274,7 +278,8 @@ community:
                 ['announcement', 'group_comms'],
                 communityWithSpecialChars,
                 true,
-                'admins'
+                'admins',
+                604800
             );
         });
 
@@ -290,7 +295,8 @@ community:
                 ['announcement', 'group_comms'],
                 mockCommunity,
                 true,
-                'admins'
+                'admins',
+                604800
             );
         });
 
@@ -306,7 +312,8 @@ community:
                 ['announcement', 'group_comms'],
                 mockCommunity,
                 true,
-                'admins'
+                'admins',
+                604800
             );
         });
 
@@ -338,7 +345,8 @@ community:
                 [],
                 mockCommunity,
                 true,
-                'admins'
+                'admins',
+                604800
             );
             expect(GroupThread.create_group_and_invite).toHaveBeenNthCalledWith(2,
                 'Test Community rhizal delegates',
@@ -347,7 +355,8 @@ community:
                 ['group_comms'],
                 mockCommunity,
                 true,
-                'delegates'
+                'delegates',
+                604800
             );
         });
 
