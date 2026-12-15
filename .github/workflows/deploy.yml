@@ -18,25 +18,42 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v7
 
-      - name: Install SSH client
-        run: sudo apt-get install -y openssh-client
-
       - name: Add SSH private key
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.DROPLET_SSH_KEY }}" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
+          echo "${{ secrets.DROPLET_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
 
-      - name: Add DigitalOcean Droplet's IP to known hosts
+      # Trust only the droplet's known host key, so a deploy can't be redirected to another
+      # machine. Put the output of `ssh-keyscan -t ed25519 <droplet ip>` (run once, from a
+      # network you trust, and check it against the droplet console) in the DROPLET_HOST_KEY
+      # secret. Until that secret exists, fall back to scanning the key, with a warning.
+      - name: Pin the droplet's host key
+        env:
+          DROPLET_HOST_KEY: ${{ secrets.DROPLET_HOST_KEY }}
+          DROPLET_IP: ${{ secrets.DROPLET_IP }}
         run: |
-          ssh-keyscan -H ${{ secrets.DROPLET_IP }} >> ~/.ssh/known_hosts
+          if [ -n "$DROPLET_HOST_KEY" ]; then
+            printf '%s\n' "$DROPLET_HOST_KEY" > ~/.ssh/known_hosts
+          else
+            echo "::warning::DROPLET_HOST_KEY secret is not set; trusting whatever host key the droplet presents. Add the secret to pin it."
+            ssh-keyscan -H "$DROPLET_IP" > ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
 
+      # DROPLET_USER defaults to root. To deploy as a less privileged user, create one on the
+      # droplet that owns ~/rhizal and can run docker, put its name in the DROPLET_USER secret,
+      # and restrict its key in authorized_keys (see README, "Deploying").
       - name: Deploy to Droplet
+        env:
+          DROPLET_IP: ${{ secrets.DROPLET_IP }}
+          DROPLET_USER: ${{ secrets.DROPLET_USER || 'root' }}
         run: |
-          ssh -o StrictHostKeyChecking=no root@${{ secrets.DROPLET_IP }} "
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "$DROPLET_USER@$DROPLET_IP" "
             cd rhizal &&
-            git pull origin main &&
-            docker compose pull &&
+            git pull --ff-only origin main &&
+            docker compose pull --ignore-buildable &&
+            docker compose build --pull &&
             docker compose down --remove-orphans &&
             (docker ps -aq --filter name=_rhizal- | xargs -r docker rm -f) &&
-            docker compose up -d --build --remove-orphans"
+            docker compose up -d --remove-orphans"

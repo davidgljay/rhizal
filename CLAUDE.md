@@ -9,7 +9,7 @@ Rhizal is a Signal-based chatbot for community organizing — no AI, just struct
 ## Commands
 
 ```bash
-# Build: transpile src/ → dist/ via Babel (also copies initialization/ and scripts_config/)
+# Build: transpile src/ → dist/ via Babel (also copies the SQL schema and Hasura metadata)
 yarn build
 
 # Run tests (Jest, watch mode)
@@ -94,7 +94,7 @@ Available `on_receive` actions: `set_variable`, `set_group_variable`, `set_messa
 
 | Service | Image | Role |
 |---|---|---|
-| `rhizal` | Node 24 LTS (this repo) | Application |
+| `rhizal` | Built from `Dockerfile` (Node 24, non-root) | Application |
 | `signal-cli` | `bbernhard/signal-cli-rest-api` | Signal protocol bridge (WebSocket on :8080) |
 | `postgres` | PostgreSQL 15 | Primary database |
 | `graphql-engine` | Hasura v2 | GraphQL API over Postgres |
@@ -105,9 +105,11 @@ The app only talks to Postgres via Hasura at `http://graphql-engine:8080/v1/grap
 
 **`scripts_config/community_config.yml`** — Community settings: bot phone number, Signal username/profile, and `access_levels` (named permission groups like `admins`, `greeters`). Each access level lists permissions: `announcement`, `group_comms`, `onboarding`.
 
-**`.env`** (copy from `sample.env`) — `POSTGRES_PASSWORD`, `HASURA_GRAPHQL_ADMIN_SECRET`, `PG_DATABASE_URL`, `HASURA_GRAPHQL_METADATA_DATABASE_URL`. All four are required; compose refuses to start without them, and no secrets live in the compose files. Optional: `RHIZAL_CLEAR_SIGNAL_SEND_LOG=false` stops Rhizal from clearing signal-cli's send log after each message.
+**`.env`** (copy from `sample.env`) — `POSTGRES_PASSWORD`, `HASURA_GRAPHQL_ADMIN_SECRET`, `PG_DATABASE_URL`, `HASURA_GRAPHQL_METADATA_DATABASE_URL`. All four are required; compose refuses to start without them, and no secrets live in the compose files.
 
-`docker-compose.yml` (production) runs Hasura with the console and dev mode off and without query logging. `docker-compose-dev.yml` turns the console and dev mode on and publishes ports on localhost only; never use it on a public server.
+`signal-cli/config.json` is mounted into the signal-cli container as `/etc/signal-cli/config.json`; it turns off signal-cli's message send log (`disableSendLog`). The Rhizal app has no access to signal-cli's data directory.
+
+`docker-compose.yml` (production) builds the app from `Dockerfile` (locked, production-only dependencies, non-root) and passes each service only the variables it needs. It runs Hasura with the console and dev mode off and without query logging. `docker-compose-dev.yml` turns the console and dev mode on and publishes ports on localhost only; never use it on a public server.
 
 **`scripts_config/*.yml`** — Individual conversation scripts. Synced to DB via `yarn script-sync`.
 
