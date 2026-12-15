@@ -242,7 +242,7 @@ describe('GroupThread', () => {
                     name: group_name,
                     members: [member_phone, bot_phone],
                     description: "Members of this group have announcements access to the Rhizal bot for " + community.name,
-                    expiration_time: 0,
+                    expiration_time: 604800,
                     group_link: "disabled",
                     permissions: {
                         add_members: "only-admins",
@@ -354,7 +354,7 @@ describe('GroupThread', () => {
                     name: group_name,
                     members: [member_phone, bot_phone],
                     description: "Members of this group have announcements access to the Rhizal bot for " + community.name,
-                    expiration_time: 0,
+                    expiration_time: 604800,
                     group_link: "disabled",
                     permissions: {
                         add_members: "only-admins",

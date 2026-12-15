@@ -112,6 +112,19 @@ const update_community_and_scripts = async function () {
     };
     await create_or_update_script(name_request_script_config);
     
+    // Keep the shared announcement script in step with scripts_config, too.
+    const announcement_script_yaml = fs.readFileSync(path.join(__dirname, '../../scripts_config', 'announcement_script.yml'), 'utf8');
+    let announcement_script;
+    try {
+        announcement_script = yaml.load(announcement_script_yaml);
+    } catch (error) {
+        console.error('Error loading announcement script yaml:', error);
+        throw new Error('Error loading announcement script yaml');
+    }
+    if (announcement_script) {
+        await Script.update_system_script('announcement', JSON.stringify(announcement_script));
+    }
+
     await Community.update_community_scripts(community.id, onboarding_script_result.id, group_script_result.id);
     console.log('Community and scripts updated');
     return community;
@@ -193,7 +206,8 @@ const init_access_groups = async function (community, admin_phone) {
                 community_config.access_levels[role_name],
                 community,
                 true,
-                role_name
+                role_name,
+                community_config.role_group_disappearing_seconds ?? GroupThread.ROLE_GROUP_EXPIRATION_SECONDS
             );
         } catch (error) {
             console.error('Error creating group:', error);

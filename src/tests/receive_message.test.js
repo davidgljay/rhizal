@@ -953,12 +953,116 @@ describe('receive_message', () => {
             await group_join_or_leave(bot_phone);
 
             expect(consoleErrorSpy).toHaveBeenCalledWith(
-                'Error updating membership permissions:',
-                expect.any(Error)
+                expect.stringContaining('Could not read members of a role group'),
+                'Failed to get group info'
             );
             expect(Membership.get).not.toHaveBeenCalled();
+            expect(Membership.update_permissions).not.toHaveBeenCalled();
 
             consoleErrorSpy.mockRestore();
+        });
+
+        it('should still revoke permissions from other groups when one group cannot be read', async () => {
+            const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+            const response = {
+                data: {
+                    group_threads: [
+                        { group_id: 'admins', permissions: ['announcement'] },
+                        { group_id: 'greeters', permissions: ['onboarding'] }
+                    ],
+                    memberships: [
+                        {
+                            id: 'membership_1',
+                            user: { phone: 'uuid-1234567890' },
+                            permissions: ['announcement', 'onboarding'],
+                            community: { id: 'community_1', bot_phone }
+                        }
+                    ]
+                }
+            };
+            graphql.mockResolvedValue(response);
+            // The admins group can't be read; the greeters group no longer contains the member.
+            Signal.get_group_info
+                .mockResolvedValueOnce(new Error('timeout'))
+                .mockResolvedValueOnce({ members: [] });
+            Membership.update_permissions.mockResolvedValue({
+                oldPermissions: ['announcement', 'onboarding'],
+                newPermissions: ['announcement']
+            });
+
+            await group_join_or_leave(bot_phone);
+
+            // onboarding is revoked; announcement (from the unreadable group) is left as it was.
+            expect(Membership.update_permissions).toHaveBeenCalledTimes(1);
+            expect(Membership.update_permissions).toHaveBeenCalledWith('membership_1', ['announcement']);
+            consoleErrorSpy.mockRestore();
+        });
+
+        it('should not grant a permission from a group that cannot be read', async () => {
+            const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+            const response = JSON.parse(JSON.stringify(mockGroupsResponse));
+            response.data.group_threads = [{ group_id: 'admins', permissions: ['announcement'] }];
+            response.data.memberships = [
+                { id: 'membership_1', user: { phone: 'uuid-1234567890' }, permissions: [], community: { id: 'community_1', bot_phone } }
+            ];
+            graphql.mockResolvedValue(response);
+            Signal.get_group_info.mockRejectedValueOnce(new Error('network down'));
+
+            await group_join_or_leave(bot_phone);
+
+            expect(Membership.update_permissions).not.toHaveBeenCalled();
+            consoleErrorSpy.mockRestore();
+        });
+
+        it('should convert long international phone numbers to UUIDs', async () => {
+            const response = JSON.parse(JSON.stringify(mockGroupsResponse));
+            response.data.memberships = [
+                { id: 'membership_uk', user: { phone: 'uuid-uk' }, permissions: [], community: { id: 'community_1', bot_phone } }
+            ];
+            graphql.mockResolvedValue(response);
+            Signal.get_contacts.mockResolvedValue({ '+447700900123': 'uuid-uk' });
+            Signal.get_group_info.mockResolvedValue({ members: ['+447700900123'] });
+            Membership.update_permissions.mockResolvedValue({ oldPermissions: [], newPermissions: ['announcement', 'group_comms'] });
+
+            await group_join_or_leave(bot_phone);
+
+            expect(Membership.create).not.toHaveBeenCalled();
+            expect(Membership.update_permissions).toHaveBeenCalledWith('membership_uk', ['announcement', 'group_comms']);
+        });
+
+        it('should skip members whose phone number has no known UUID instead of creating a membership', async () => {
+            const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+            const response = JSON.parse(JSON.stringify(mockGroupsResponse));
+            graphql.mockResolvedValue(response);
+            Signal.get_contacts.mockResolvedValue({});
+            Signal.get_group_info.mockResolvedValue({ members: ['+15550000000'] });
+
+            await group_join_or_leave(bot_phone);
+
+            expect(Membership.create).not.toHaveBeenCalled();
+            consoleErrorSpy.mockRestore();
+        });
+
+        it('should run overlapping audits one after another, not at the same time', async () => {
+            let active = 0;
+            let max_active = 0;
+            graphql.mockImplementation(async () => {
+                active += 1;
+                max_active = Math.max(max_active, active);
+                await new Promise(resolve => setTimeout(resolve, 5));
+                active -= 1;
+                return { data: { group_threads: [], memberships: [] } };
+            });
+
+            await Promise.all([
+                group_join_or_leave(bot_phone),
+                group_join_or_leave(bot_phone),
+                group_join_or_leave(bot_phone)
+            ]);
+
+            expect(max_active).toBe(1);
+            // The first run, plus one queued re-run for the events that arrived meanwhile.
+            expect(graphql).toHaveBeenCalledTimes(2);
         });
 
         it('should convert phone numbers to UUIDs when members are returned as phone numbers', async () => {

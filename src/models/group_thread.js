@@ -95,7 +95,9 @@ mutation CreateGroupThread($community_id: uuid!, $group_id: String!) {
         return create_result.data.insert_group_threads_one;
     }
 
-    static async create_group_and_invite(group_name, bot_phone, member_phone, permissions, community, make_admin = false, role_name) {
+    // Role groups relay members' messages to greeters and admins, so by default they use
+    // disappearing messages: one week. Pass 0 to keep messages forever.
+    static async create_group_and_invite(group_name, bot_phone, member_phone, permissions, community, make_admin = false, role_name, expiration_seconds = GroupThread.ROLE_GROUP_EXPIRATION_SECONDS) {
       const fetch = require('node-fetch');
       
       // Create Signal group via API
@@ -104,7 +106,7 @@ mutation CreateGroupThread($community_id: uuid!, $group_id: String!) {
           name: group_name,
           members: [member_phone, bot_phone],
           description: "Members of this group have " + permissions.join(", ") + " access to the Rhizal bot for " + community.name,
-          expiration_time: 0,
+          expiration_time: expiration_seconds,
           group_link: "disabled",
           permissions: {
               add_members: "only-admins",
@@ -169,5 +171,7 @@ mutation CreateAdminGroupThread($community_id: uuid!, $group_id: String!, $permi
     }
 
 }
+
+GroupThread.ROLE_GROUP_EXPIRATION_SECONDS = 7 * 24 * 60 * 60;
 
 module.exports = GroupThread;
