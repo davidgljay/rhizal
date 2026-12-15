@@ -8,6 +8,7 @@ const Membership = require('../models/membership');
 const Message = require('../models/message');
 const GroupThread = require('../models/group_thread');
 const WebSocket = require('ws');
+const { graphql } = require('../apis/graphql');
 
 async function initial_message() {
     console.log("Thank you for trying out Rhizal!");
@@ -110,7 +111,7 @@ const update_community_and_scripts = async function () {
         community_id: community.id,
         script_json: JSON.stringify(name_request_script)
     };
-    await create_or_update_script(name_request_script_config);
+    const name_request_result = await create_or_update_script(name_request_script_config);
     
     // Keep the shared announcement script in step with scripts_config, too.
     const announcement_script_yaml = fs.readFileSync(path.join(__dirname, '../../scripts_config', 'announcement_script.yml'), 'utf8');
@@ -126,8 +127,40 @@ const update_community_and_scripts = async function () {
     }
 
     await Community.update_community_scripts(community.id, onboarding_script_result.id, group_script_result.id);
+    await record_script_versions(community.id, [onboarding_script_result, group_script_result, name_request_result]);
+    await sync_role_permissions(community.id);
     console.log('Community and scripts updated');
     return community;
+}
+
+// Keeps the admin panel's version history in step with scripts loaded from YAML.
+const record_script_versions = async function (community_id, scripts) {
+    for (const script of scripts) {
+        if (!script || !script.id) continue;
+        try {
+            await Script.record_version(script.id, community_id, script.script_json, 'script-sync');
+        } catch (error) {
+            console.error(`Could not record a version of ${script.name}:`, error.message);
+        }
+    }
+}
+
+// Role groups get their permissions from access_levels when they're created. When the
+// config changes later (for example adding the "scripts" permission to admins), update
+// the existing role groups to match; the next permission audit applies it to members.
+const sync_role_permissions = async function (community_id) {
+    const community_config = get_community_config();
+    const levels = community_config.access_levels || {};
+    for (const role_name of Object.keys(levels)) {
+        const permissions = Array.isArray(levels[role_name]) ? levels[role_name] : [];
+        if (permissions.length === 0) continue;
+        await graphql(`
+mutation SyncRolePermissions($community_id: uuid!, $hashtag: String!, $permissions: [String!]!) {
+    update_group_threads(where: {community_id: {_eq: $community_id}, hashtag: {_eq: $hashtag}, permissions: {_neq: []}}, _set: {permissions: $permissions}) {
+        affected_rows
+    }
+}`, { community_id, hashtag: '#' + role_name, permissions });
+    }
 }
 
 const set_admin = async function (community, rhizal_username) {
@@ -222,6 +255,8 @@ module.exports = {
     create_or_update_community,
     create_or_update_script,
     init_access_groups,
+    sync_role_permissions,
+    record_script_versions,
     set_admin
 }
 

@@ -16,13 +16,195 @@
               {
                 "name": "author",
                 "using": {
-                  "foreign_key_constraint_on": "id"
+                  "foreign_key_constraint_on": "author_id"
                 }
               },
               {
                 "name": "community",
                 "using": {
                   "foreign_key_constraint_on": "community_id"
+                }
+              }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "text",
+                    "community_id",
+                    "author_id",
+                    "audience",
+                    "status",
+                    "scheduled_for",
+                    "started_at",
+                    "finished_at",
+                    "total",
+                    "sent_count",
+                    "failed_count",
+                    "source"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  },
+                  "allow_aggregations": true
+                }
+              }
+            ],
+            "insert_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "text",
+                    "audience",
+                    "status",
+                    "scheduled_for",
+                    "author_id",
+                    "source",
+                    "total"
+                  ],
+                  "set": {
+                    "community_id": "X-Hasura-Community-Id"
+                  },
+                  "check": {
+                    "_and": [
+                      {
+                        "status": {
+                          "_in": [
+                            "scheduled",
+                            "queued"
+                          ]
+                        }
+                      },
+                      {
+                        "author_id": {
+                          "_eq": "X-Hasura-Membership-Id"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "update_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "status"
+                  ],
+                  "filter": {
+                    "_and": [
+                      {
+                        "community_id": {
+                          "_eq": "X-Hasura-Community-Id"
+                        }
+                      },
+                      {
+                        "status": {
+                          "_in": [
+                            "scheduled",
+                            "queued",
+                            "sending"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "check": {
+                    "status": {
+                      "_in": [
+                        "cancelled",
+                        "stopping"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "table": {
+              "name": "audit_events",
+              "schema": "public"
+            },
+            "object_relationships": [
+              {
+                "name": "community",
+                "using": {
+                  "foreign_key_constraint_on": "community_id"
+                }
+              },
+              {
+                "name": "actor",
+                "using": {
+                  "foreign_key_constraint_on": "actor_membership_id"
+                }
+              }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "community_id",
+                    "actor_membership_id",
+                    "actor_name",
+                    "action",
+                    "target_type",
+                    "target_id",
+                    "target_label",
+                    "details"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  }
+                }
+              }
+            ],
+            "insert_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "actor_membership_id",
+                    "actor_name",
+                    "action",
+                    "target_type",
+                    "target_id",
+                    "target_label",
+                    "details"
+                  ],
+                  "set": {
+                    "community_id": "X-Hasura-Community-Id",
+                    "actor_membership_id": "X-Hasura-Membership-Id"
+                  },
+                  "check": {}
+                }
+              },
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "actor_membership_id",
+                    "actor_name",
+                    "action",
+                    "target_type",
+                    "target_id",
+                    "target_label",
+                    "details",
+                    "community_id"
+                  ],
+                  "check": {}
                 }
               }
             ]
@@ -119,6 +301,34 @@
                   }
                 }
               }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "name",
+                    "onboarding_id",
+                    "group_script_id"
+                  ],
+                  "filter": {
+                    "id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  }
+                }
+              },
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "name"
+                  ],
+                  "filter": {}
+                }
+              }
             ]
           },
           {
@@ -161,6 +371,24 @@
                   "foreign_key_constraint_on": "community_id"
                 }
               }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "hashtag",
+                    "permissions",
+                    "community_id"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  }
+                }
+              }
             ]
           },
           {
@@ -169,18 +397,6 @@
               "schema": "public"
             },
             "object_relationships": [
-              {
-                "name": "announcement",
-                "using": {
-                  "foreign_key_constraint_on": {
-                    "column": "id",
-                    "table": {
-                      "name": "announcements",
-                      "schema": "public"
-                    }
-                  }
-                }
-              },
               {
                 "name": "community",
                 "using": {
@@ -207,18 +423,6 @@
               }
             ],
             "array_relationships": [
-              {
-                "name": "announcements",
-                "using": {
-                  "foreign_key_constraint_on": {
-                    "column": "id",
-                    "table": {
-                      "name": "announcements",
-                      "schema": "public"
-                    }
-                  }
-                }
-              },
               {
                 "name": "authored_scripts",
                 "using": {
@@ -269,6 +473,80 @@
                     }
                   }
                 }
+              },
+              {
+                "name": "announcements",
+                "using": {
+                  "foreign_key_constraint_on": {
+                    "column": "author_id",
+                    "table": {
+                      "name": "announcements",
+                      "schema": "public"
+                    }
+                  }
+                }
+              }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "updated_at",
+                    "name",
+                    "informal_name",
+                    "location",
+                    "profile",
+                    "step",
+                    "current_script_id",
+                    "permissions",
+                    "community_id",
+                    "opted_out_announcements"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  },
+                  "allow_aggregations": true
+                }
+              },
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "name",
+                    "permissions",
+                    "community_id"
+                  ],
+                  "filter": {}
+                }
+              }
+            ],
+            "update_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "name",
+                    "informal_name",
+                    "location",
+                    "step"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  },
+                  "check": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  }
+                }
               }
             ]
           },
@@ -305,6 +583,184 @@
                   "foreign_key_constraint_on": "membership_id"
                 }
               }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "membership_id",
+                    "type",
+                    "from_user"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  },
+                  "allow_aggregations": true
+                }
+              }
+            ]
+          },
+          {
+            "table": {
+              "name": "panel_login_codes",
+              "schema": "public"
+            },
+            "object_relationships": [
+              {
+                "name": "membership",
+                "using": {
+                  "foreign_key_constraint_on": "membership_id"
+                }
+              },
+              {
+                "name": "community",
+                "using": {
+                  "foreign_key_constraint_on": "community_id"
+                }
+              }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "membership_id",
+                    "community_id",
+                    "code_hash",
+                    "expires_at",
+                    "used_at"
+                  ],
+                  "filter": {}
+                }
+              }
+            ],
+            "update_permissions": [
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "used_at"
+                  ],
+                  "filter": {
+                    "used_at": {
+                      "_is_null": true
+                    }
+                  },
+                  "check": {}
+                }
+              }
+            ]
+          },
+          {
+            "table": {
+              "name": "panel_sessions",
+              "schema": "public"
+            },
+            "object_relationships": [
+              {
+                "name": "membership",
+                "using": {
+                  "foreign_key_constraint_on": "membership_id"
+                }
+              },
+              {
+                "name": "community",
+                "using": {
+                  "foreign_key_constraint_on": "community_id"
+                }
+              }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "membership_id",
+                    "community_id",
+                    "user_agent",
+                    "last_seen_at",
+                    "expires_at",
+                    "revoked_at"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  }
+                }
+              },
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "membership_id",
+                    "community_id",
+                    "user_agent",
+                    "last_seen_at",
+                    "expires_at",
+                    "revoked_at",
+                    "token_hash"
+                  ],
+                  "filter": {}
+                }
+              }
+            ],
+            "update_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "revoked_at"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  },
+                  "check": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  }
+                }
+              },
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "last_seen_at",
+                    "revoked_at"
+                  ],
+                  "filter": {},
+                  "check": {}
+                }
+              }
+            ],
+            "insert_permissions": [
+              {
+                "role": "panel_auth",
+                "permission": {
+                  "columns": [
+                    "membership_id",
+                    "community_id",
+                    "token_hash",
+                    "user_agent",
+                    "expires_at"
+                  ],
+                  "check": {}
+                }
+              }
             ]
           },
           {
@@ -323,6 +779,77 @@
                 "name": "membership",
                 "using": {
                   "foreign_key_constraint_on": "membership_id"
+                }
+              }
+            ]
+          },
+          {
+            "table": {
+              "name": "script_versions",
+              "schema": "public"
+            },
+            "object_relationships": [
+              {
+                "name": "script",
+                "using": {
+                  "foreign_key_constraint_on": "script_id"
+                }
+              },
+              {
+                "name": "community",
+                "using": {
+                  "foreign_key_constraint_on": "community_id"
+                }
+              }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "created_at",
+                    "script_id",
+                    "community_id",
+                    "version",
+                    "script_json",
+                    "author_membership_id",
+                    "author_name",
+                    "source",
+                    "note"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  },
+                  "allow_aggregations": true
+                }
+              }
+            ],
+            "insert_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "script_id",
+                    "version",
+                    "script_json",
+                    "author_membership_id",
+                    "author_name",
+                    "source",
+                    "note"
+                  ],
+                  "set": {
+                    "community_id": "X-Hasura-Community-Id"
+                  },
+                  "check": {
+                    "script": {
+                      "community_id": {
+                        "_eq": "X-Hasura-Community-Id"
+                      }
+                    }
+                  }
                 }
               }
             ]
@@ -355,6 +882,68 @@
                     "table": {
                       "name": "communities",
                       "schema": "public"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "versions",
+                "using": {
+                  "foreign_key_constraint_on": {
+                    "column": "script_id",
+                    "table": {
+                      "name": "script_versions",
+                      "schema": "public"
+                    }
+                  }
+                }
+              }
+            ],
+            "select_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "id",
+                    "name",
+                    "script_json",
+                    "updated_at",
+                    "community_id"
+                  ],
+                  "filter": {
+                    "_or": [
+                      {
+                        "community_id": {
+                          "_eq": "X-Hasura-Community-Id"
+                        }
+                      },
+                      {
+                        "community": {
+                          "name": {
+                            "_eq": "system"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "update_permissions": [
+              {
+                "role": "panel",
+                "permission": {
+                  "columns": [
+                    "script_json"
+                  ],
+                  "filter": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
+                    }
+                  },
+                  "check": {
+                    "community_id": {
+                      "_eq": "X-Hasura-Community-Id"
                     }
                   }
                 }

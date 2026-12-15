@@ -1,11 +1,23 @@
 import Membership from "../models/membership";
 import GroupThread from "../models/group_thread";
 import Script from "../models/script";
+import { handle_login, handle_logout } from "../handlers/panel_commands";
 
 export async function bot_message_hashtag(hashtag, membership, community, message, group_thread) {
     const announcement_script = await Script.get_system_script('announcement');
 
     switch(hashtag) {
+        case '#login':
+            // Codes go only to a direct message, never to a group.
+            if (group_thread) {
+                return false;
+            }
+            return await handle_login(membership);
+        case '#logout':
+            if (group_thread) {
+                return false;
+            }
+            return await handle_logout(membership);
         case '#announcement':
             if (!membership.permissions.includes('announcement')) {
                 return false;

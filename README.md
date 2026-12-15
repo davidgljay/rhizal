@@ -13,6 +13,11 @@ In addition to relaying messages, people can message a community's Rhizal bot di
 ### Announcements
 Once a Rhizal bot is set up, organizers can use it to make announcements to everyone who has onboarded.
 
+Members can reply STOP at any time to stop getting announcements, and START to get them again.
+
+### Admin panel
+An optional web panel lets organizers review and edit scripts, look up and message members, and send or schedule announcements. Sign-in is a one-time code from the bot over Signal; see "Admin panel" below.
+
 ### Event Registration
 Organizers can send out event invitations via Rhizal, and community members can RSVP with a simple yes or no.
 
@@ -40,6 +45,42 @@ The included GitHub Action deploys on every push to `main`. Before relying on it
 2. Add a `DROPLET_HOST_KEY` secret containing the output of `ssh-keyscan -t ed25519 <droplet ip>`, checked against the key shown in the droplet console, so deploys only ever talk to your server.
 3. Optionally deploy as a non-root user: create a user that owns `~/rhizal` and is in the `docker` group, put its name in a `DROPLET_USER` secret, and limit the deploy key in that user's `~/.ssh/authorized_keys` with `restrict,command="..."` so the key can only run the deploy. Membership in the `docker` group is equivalent to root, so the key restriction is what actually limits it.
 
+
+## Admin panel
+
+The panel is off until you turn it on. When it's on, organizers sign in by sending `#login` to the bot in a direct message; the bot replies with a 6-digit code that works once, for 10 minutes. Each area of the panel follows a permission members already have from their Signal role group:
+
+| Area | Needs | What it does |
+| --- | --- | --- |
+| Members | `onboarding` (read-only with `announcement`) | List and search members, see who is stuck in onboarding, edit names and locations, send one member a message, restart onboarding |
+| Scripts | `scripts` | Edit messages and logic, check a draft for broken steps and patterns, try it in a test chat, publish with version history, roll back, import and export YAML |
+| Announcements | `announcement` | Choose an audience, type the recipient count to confirm, send now or schedule, watch progress, stop part way |
+| Audit log | `announcement` or `scripts` | Every sign-in, profile view, edit, message, publish and announcement; roles; active sessions |
+
+Erasing a member's data needs `announcement`. Members never see the panel, and the panel never shows phone numbers or Signal IDs. Messages sent from the panel arrive as "Message from Dana: ...", and replies keep going to greeters in Signal: the panel stores no conversation text.
+
+### Turning it on
+
+1. Point a DNS name (for example `panel.yourgroup.org`) at the server, and open ports 80 and 443.
+2. Add to `.env` on the server (generate each key with `openssl rand -hex 32`):
+   ```
+   COMPOSE_FILE=docker-compose.yml:docker-compose.panel.yml
+   PANEL_DOMAIN=panel.yourgroup.org
+   PANEL_JWT_KEY=...
+   PANEL_INTERNAL_TOKEN=...
+   ```
+3. Add `scripts` to the access levels that should edit scripts in `scripts_config/community_config.yml` (the default gives it to `admins`), then run `yarn script-sync`.
+4. Run `yarn migrate`, then `docker compose up -d`. Caddy gets an HTTPS certificate on first start.
+
+### How it limits access
+
+* The panel runs as its own container with no Hasura admin secret and no Signal keys. It reaches Hasura with two-minute tokens for two narrow roles: `panel_auth` (sign-in codes and sessions) and `panel` (one member, one community, chosen columns; no phone numbers or message text). Anything that sends over Signal goes through the bot's internal API, which only the panel can call.
+* Anyone holding `PANEL_JWT_KEY` can mint Hasura tokens, so treat it like the admin secret: it lives only in `.env` and in the panel and Hasura containers.
+* Sign-in codes and session tokens are stored only as hashes. Five wrong codes from one address pause sign-in for 15 minutes. Each sign-in is announced to the member over Signal, and `#logout` ends every session.
+* Sessions last 12 hours and end after 30 minutes idle. Permissions are re-read on every request, so leaving a role group ends access at once.
+* The audit log is append-only in the database. It records who did what to which record, never message text.
+
+`yarn migrate` (run by the deploy workflow on every deploy) creates the panel's tables and reloads Hasura's permissions. It is safe to run more than once.
 
 ## Getting Started
 

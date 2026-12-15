@@ -56,4 +56,5 @@ jobs:
             docker compose build --pull &&
             docker compose down --remove-orphans &&
             (docker ps -aq --filter name=_rhizal- | xargs -r docker rm -f) &&
-            docker compose up -d --remove-orphans"
+            docker compose up -d --remove-orphans &&
+            docker compose run --rm --no-deps rhizal node dist/migrate.js"
