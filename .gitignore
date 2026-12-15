@@ -8,3 +8,4 @@
 
 # Local Claude Code settings
 .claude/settings.local.json
+scripts_config/community_config.local.yml

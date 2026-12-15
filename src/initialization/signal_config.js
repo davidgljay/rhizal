@@ -4,6 +4,7 @@ const https = require('https');
 const http = require('http');
 const urlModule = require('url');
 const path = require('path');
+const { community_config_path } = require('./community_config_path');
 
 async function promptSignalCaptchaUrl() {
     console.log("================================================");
@@ -131,7 +132,7 @@ async function verifySignalRegistrationCode(botPhone, verificationCode) {
 
 async function setSignalProfileName() {
     // Load community config
-    const configPath = path.join(__dirname, '../../scripts_config/community_config.yml');
+    const configPath = community_config_path();
     let configContent;
     try {
         configContent = fs.readFileSync(configPath, 'utf8');

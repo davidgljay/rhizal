@@ -103,7 +103,7 @@ The app only talks to Postgres via Hasura at `http://graphql-engine:8080/v1/grap
 
 ## Configuration
 
-**`scripts_config/community_config.yml`** — Community settings: bot phone number, Signal username/profile, and `access_levels` (named permission groups like `admins`, `greeters`). Each access level lists permissions: `announcement`, `group_comms`, `onboarding`.
+**`scripts_config/community_config.yml`** (overridden by the gitignored `community_config.local.yml` if present) — Community settings: bot phone number, Signal username/profile, and `access_levels` (named permission groups like `admins`, `greeters`). Each access level lists permissions: `announcement`, `group_comms`, `onboarding`.
 
 **`.env`** (copy from `sample.env`) — `POSTGRES_PASSWORD`, `HASURA_GRAPHQL_ADMIN_SECRET`, `PG_DATABASE_URL`, `HASURA_GRAPHQL_METADATA_DATABASE_URL`. All four are required; compose refuses to start without them, and no secrets live in the compose files.
 

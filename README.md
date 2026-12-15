@@ -57,6 +57,8 @@ If you run into problems, you can use `npm run wipe-db` and `npm run rhizal-init
 
 ## Updating community_config.yml
 
+To keep your real settings out of git, copy the file to `scripts_config/community_config.local.yml` and edit that copy instead. If the local file exists, Rhizal reads it in place of `community_config.yml`, and git ignores it. This keeps a server's checkout clean, so deploys (which use `git pull --ff-only`) don't fail on local edits.
+
 Community_config.yml is laid out as follows:
 
 ```
